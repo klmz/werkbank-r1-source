@@ -78,7 +78,7 @@ mod tests {
         assert!(read(ReadTarget::Cost, None, &empty).starts_with("They cannot be read: "), "nor the book");
         let about = read(ReadTarget::About, None, &empty);
         assert!(
-            about.starts_with("- R1METAL: ") && about.contains("\n- KERNEL: LINUX ") && !about.contains("IMEI"),
+            about.starts_with("- WERKBANK: ") && about.contains("\n- KERNEL: LINUX ") && !about.contains("IMEI"),
             "what this computer runs, and nothing that names it: {about}"
         );
         assert_eq!(
