@@ -4,6 +4,8 @@ name: firmware
 on:
   push:
     branches: [werkbank]
+    # Words alone make no new firmware.
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
