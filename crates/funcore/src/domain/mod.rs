@@ -38,6 +38,7 @@ pub mod shelf;
 pub mod signal;
 pub mod tally;
 pub mod translator;
+pub mod update;
 pub mod uses;
 pub mod voice;
 pub mod web;

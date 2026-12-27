@@ -63,6 +63,7 @@ The field is cleared by a key press on the red screen, by erasing `seccfg`, or b
 | `flash` | `vbmeta`, `dtbo` and `boot` of the inactive slot | `set_active` on it; the other slot stays as the fallback |
 | `flash --both` | both slots in turn, the active one last | `set_active` on the other slot, then on the active one |
 | `stock` | Rabbit's images of a slot to both slots in turn, the active one last, after erasing `userdata` and `md_udc`; then `super` and `logo` | `set_active` on the other slot before the active one is written, then on `a` ([Stock](#stock)) |
+| an update the firmware fetched | `vbmeta`, `dtbo` and `boot` of the inactive slot | the firmware makes it active in the control block itself ([Update](../firmware/update.md)) |
 
 If the active slot cannot be read, both slots are written and neither the slot choice nor `para` is touched. If `set_active` fails for a slot after the writes, the other slots are still activated and the R1 rebooted; `flash` or `stock` then exits with an error naming the slot, and the R1 boots whichever slot its bootloader chooses. If `stock` cannot activate the other slot, it stops before it writes the active one.
 
@@ -88,6 +89,6 @@ Before anything is erased, `stock` holds each image to be what it is named for: 
 | By | Writes | Reads |
 |---|---|---|
 | Flasher | `boot_a/b`, `vbmeta_a/b`, `dtbo_a/b`, `para`; with `stock` also `md1img`, `spmfw`, `scp`, `sspm`, `gz`, `lk`, `tee`, `vbmeta_system` and `vbmeta_vendor` of both slots, `super` and `logo`; erases `userdata` and `md_udc` after an unlock, with `flash --wipe` and for `stock` | |
-| Firmware | `para` (the slot mark), `userdata`, the table at the head of `expdb` once its dump is copied ([Logs](../firmware/logs.md)); through the kernel's log store, the boot phase in the last block of `expdb` | `nvdata`, for the factory WiFi and Bluetooth addresses, the WiFi calibration and the modem's SBP code; `nvdata`, `protect1`, `protect2` and `nvcfg` once, for the modem's factory NVRAM at its first start ([Modem](modem.md#in-r1metal)) |
+| Firmware | `para` (the slot mark, and the active slot after an update), with an update `boot`, `dtbo` and `vbmeta` of the slot not running, `userdata`, the table at the head of `expdb` once its dump is copied ([Logs](../firmware/logs.md)); through the kernel's log store, the boot phase in the last block of `expdb` | `nvdata`, for the factory WiFi and Bluetooth addresses, the WiFi calibration and the modem's SBP code; `nvdata`, `protect1`, `protect2` and `nvcfg` once, for the modem's factory NVRAM at its first start ([Modem](modem.md#in-r1metal)) |
 
 Only `stock` writes `super`. The preloader is never written.

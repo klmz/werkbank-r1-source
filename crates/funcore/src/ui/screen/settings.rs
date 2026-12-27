@@ -9,6 +9,7 @@ use crate::domain::chat::tools::Destination;
 use crate::domain::device::Part;
 use crate::domain::router::{Report, Standing};
 use crate::domain::settings::{Setting, Settings, Tool, Value};
+use crate::domain::update;
 use crate::domain::uses::Use;
 use crate::ui::Ui;
 use crate::ui::view::lines::List;
@@ -43,6 +44,20 @@ const fn router_word(standing: Option<Standing>) -> &'static str {
         Some(Standing::Shut) => "TUNNEL DOWN, BLOCKED",
         Some(Standing::Unset) => "NO TUNNEL SET, BLOCKED",
     }
+}
+
+// What the update is at, where updates are on.
+fn write_update(status: update::Status, text: &mut String) -> core::fmt::Result {
+    text.write_str(match status {
+        update::Status::Unknown => "ON",
+        update::Status::Closed => "NO KEY IN THIS BUILD",
+        update::Status::Checking => "LOOKING FOR ONE",
+        update::Status::Current => "UP TO DATE",
+        update::Status::Fetching(percent) => return write!(text, "FETCHING, {percent}%"),
+        update::Status::Writing => "WRITING",
+        update::Status::Ready(build) => return write!(text, "BUILD {build}, REBOOT TO RUN IT"),
+        update::Status::Failed => "NOT REACHED, TRIES AGAIN",
+    })
 }
 
 // The screens whose lists hold setting lines, by the destination that opens each; the tree holds the others.
@@ -155,6 +170,8 @@ impl Ui {
             Setting::Drive => text.write_str(if settings.is_drive_shown { DRIVE_SHOWN } else { OFF }),
             Setting::Modem => text.write_str(if settings.is_modem { router_word(self.router) } else { OFF }),
             Setting::Tunnel => text.write_str(if settings.uses_tunnel { TUNNEL_ALONE } else { OFF }),
+            Setting::AutoUpdate if settings.is_auto_update => write_update(self.update, text),
+            Setting::AutoUpdate => text.write_str(OFF),
         };
     }
 
@@ -171,6 +188,16 @@ impl Ui {
             self.deal_menu();
         }
         is_kept || (is_standing_new || is_config_new) && self.does_line_show(Content::tells_router)
+    }
+
+    /// Takes how the update stands; true if the screen changed.
+    #[must_use]
+    pub fn set_update(&mut self, status: update::Status) -> bool {
+        if core::mem::replace(&mut self.update, status) == status {
+            return false;
+        }
+        self.deal_menu();
+        self.does_line_show(|content| content.sets(Setting::AutoUpdate))
     }
 
     /// Takes the modem's status; true if the screen changed.

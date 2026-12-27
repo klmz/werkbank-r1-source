@@ -70,6 +70,7 @@ pub struct Debts {
     pub chat: bool,
     pub signal: bool,
     pub router: bool,
+    pub update: bool,
 }
 
 /// A part that goes on while the device sleeps only behind the radio's lifted rest, which it is granted.
@@ -82,7 +83,7 @@ pub enum Grantee {
 impl Debts {
     /// True while the radio rests: the device asleep, and nothing owed.
     pub const fn is_resting(self, is_awake: bool) -> bool {
-        !is_awake && !(self.editor || self.reader || self.chat || self.signal || self.router)
+        !is_awake && !(self.editor || self.reader || self.chat || self.signal || self.router || self.update)
     }
 
     /// The parts the lifted rest is granted to: the editor and Signal where they owe, by the look that lifted it.
@@ -122,7 +123,7 @@ mod tests {
     #[test]
     fn quiet_and_radio_rest() {
         assert!(is_quiet(&[true; 13]) && !is_quiet(&[true, false, true]), "one part running");
-        let none = Debts { editor: false, reader: false, chat: false, signal: false, router: false };
+        let none = Debts { editor: false, reader: false, chat: false, signal: false, router: false, update: false };
         assert!(none.is_resting(false) && !none.is_resting(true), "asleep with nothing owed it rests, awake never");
         assert_eq!(none.to_grantees().count(), 0);
         let owing = [
@@ -131,11 +132,19 @@ mod tests {
             Debts { chat: true, ..none },
             Debts { signal: true, ..none },
             Debts { router: true, ..none },
+            Debts { update: true, ..none },
         ];
         assert!(owing.iter().all(|debts| !debts.is_resting(false)), "whatever is owed keeps it from its rest");
         assert_eq!(
             owing.map(|debts| debts.to_grantees().collect::<alloc::vec::Vec<Grantee>>()),
-            [alloc::vec![Grantee::Editor], alloc::vec![], alloc::vec![], alloc::vec![Grantee::Signal], alloc::vec![]],
+            [
+                alloc::vec![Grantee::Editor],
+                alloc::vec![],
+                alloc::vec![],
+                alloc::vec![Grantee::Signal],
+                alloc::vec![],
+                alloc::vec![]
+            ],
             "the editor and Signal alone go on behind the grant, each where it owes"
         );
         let both = Debts { editor: true, signal: true, ..none };

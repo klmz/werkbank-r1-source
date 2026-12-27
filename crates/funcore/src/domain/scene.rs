@@ -40,6 +40,7 @@ pub(crate) const DRIVE: &str = "DRIVE";
 pub(crate) const COST: &str = "COST";
 pub(crate) const POWER: &str = "POWER";
 pub(crate) const ABOUT: &str = "ABOUT";
+pub(crate) const AUTO_UPDATE: &str = "AUTO UPDATE";
 pub(crate) const DEBUG: &str = "DEBUG";
 pub(super) const ROBOT: &str = "ROBOT";
 pub(crate) const EVERYTHING: &str = "EVERYTHING";

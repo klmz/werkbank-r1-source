@@ -303,6 +303,7 @@ impl App {
         self.parts.cost.want(self.ui.cost_request());
         self.parts.about.want(self.ui.is_about_wanted().then_some(()));
         self.parts.rundown.want(self.ui.is_rundown_on());
+        self.parts.updater.want(self.ui.is_update_wanted());
     }
 
     fn steer_router(&mut self) {
@@ -326,6 +327,7 @@ impl App {
             chat: parts.chat.is_owing(),
             signal: !parts.signal.is_off(),
             router: parts.router.is_routing(),
+            update: !parts.updater.is_off(),
         };
         if let Some(grant) = parts.radio.set_resting(debts.is_resting(self.ui.is_awake())) {
             for grantee in debts.to_grantees() {

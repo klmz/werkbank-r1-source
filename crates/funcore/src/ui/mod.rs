@@ -113,6 +113,7 @@ pub struct Ui {
     link: Option<Way>,
     modem: Option<crate::cell::modem::Status>,
     router: Option<crate::domain::router::Standing>,
+    update: crate::domain::update::Status,
     has_tunnel: Option<bool>,
     bells: screen::bell::Bells,
     rundowns: screen::rundowns::Rundowns,
@@ -241,6 +242,7 @@ impl Ui {
             link: None,
             modem: None,
             router: None,
+            update: crate::domain::update::Status::default(),
             has_tunnel: None,
             bells: screen::bell::Bells::new(),
             rundowns: screen::rundowns::Rundowns::new(),
@@ -428,6 +430,11 @@ impl Ui {
     /// The screen clock's offset from UTC and the daily edition, none before the settings count.
     pub const fn edition_setting(&self) -> Option<(i16, Edition)> {
         if self.are_settled() { Some((self.settings.offset, self.settings.edition)) } else { None }
+    }
+
+    /// True where newer firmware is looked for: once the settings count, while the device is awake.
+    pub fn is_update_wanted(&self) -> bool {
+        self.are_settled() && self.settings.is_auto_update && self.is_awake()
     }
 
     /// The settings to store, where they changed since they were last stored.

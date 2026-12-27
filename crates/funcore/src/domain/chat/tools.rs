@@ -627,7 +627,7 @@ mod tests {
     fn change_setting_words() {
         let changes = change_setting_function();
         assert!(
-            changes.contains("a tool switched on, signal_read_aloud on, signal_said text, keep_sim_pin on, usb_drive on, usb_modem on or vpn off, which waits"),
+            changes.contains("a tool switched on, signal_read_aloud on, signal_said text, keep_sim_pin on, usb_drive on, usb_modem on, vpn off or auto_update off, which waits"),
             "what waits for the user's click, by the settings' own names: {changes}"
         );
         assert!(

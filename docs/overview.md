@@ -31,6 +31,7 @@ Every page follows two rules:
 | [Storage](firmware/storage.md) | the data partition, the safe, its layout and files, settings, backup and restore, the USB drive |
 | [Logs](firmware/logs.md) | daily log files, the log writer, the crash store, archives, what Signal's unlink takes out, the logging switch |
 | [Sleep and clock](firmware/sleep.md) | sleep, suspend and wake, the alarm's list, the clock |
+| [Update](firmware/update.md) | the signed release, how the device fetches, checks and writes it to the slot not running, the fallback |
 | [Battery](firmware/battery.md) | the fuel gauge, charging, the cutoff, time left, the battery rundown test, test data |
 | [Network](firmware/network.md) | the radio thread, scans, joins, bands, addresses, mobile data, the router that lends a computer the modem's connection and its WireGuard tunnel, DNS, TLS, HTTP, WebSocket, STUN, ICE, TURN, RTP |
 | [Cell](firmware/cell.md) | when the modem holds an attach, its cost to the battery and the network, 3GPP's rules and the operators' IoT guidelines, the choice behind each value |

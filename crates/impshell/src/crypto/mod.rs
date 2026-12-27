@@ -6,7 +6,7 @@ mod wireguard;
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::key_wrap::{AES_128, AesKek, KeyWrap};
-use aws_lc_rs::{agreement, cmac, digest, hkdf, hmac, pbkdf2, rand};
+use aws_lc_rs::{agreement, cmac, digest, hkdf, hmac, pbkdf2, rand, signature};
 use aws_lc_sys as lc;
 use r1_funcore::crypto::{KEY_BYTES, Primitives, X25519};
 use r1_funcore::fs::fscrypt::{KEY_SIZE, Key};
@@ -183,6 +183,11 @@ pub fn sha1(bytes: &[u8]) -> [u8; 20] {
     digest::digest(&digest::SHA1_FOR_LEGACY_USE_ONLY, bytes).as_ref().try_into().expect("SHA-1 gives twenty bytes")
 }
 
+/// True where `signature` is the Ed25519 signature of `message` by the holder of `key`.
+pub fn is_ed25519_signed(key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool {
+    signature::UnparsedPublicKey::new(&signature::ED25519, key).verify(message, signature).is_ok()
+}
+
 /// An incremental SHA-256 hash, to compare two copies.
 pub struct Sum(digest::Context);
 
@@ -213,6 +218,21 @@ mod tests {
     use r1_funcore::base::code::{hex, unhex};
     use r1_funcore::wifi::rsn;
     use r1_funcore::wifi::wpa::{Error, GroupKey, Step, Supplicant};
+
+    #[test]
+    fn ed25519_signature() {
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let (key, signature) = (pair.public_key().as_ref().try_into().unwrap(), pair.sign(b"build 126"));
+        let mut signature: [u8; 64] = signature.as_ref().try_into().unwrap();
+        assert!(is_ed25519_signed(&key, b"build 126", &signature));
+        assert!(
+            !is_ed25519_signed(&key, b"build 127", &signature)
+                && !is_ed25519_signed(&[7; 32], b"build 126", &signature)
+        );
+        signature[0] ^= 1;
+        assert!(!is_ed25519_signed(&key, b"build 126", &signature));
+    }
 
     #[test]
     fn scrypt_rfc_7914() {

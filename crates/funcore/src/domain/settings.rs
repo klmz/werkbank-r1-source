@@ -46,6 +46,7 @@ const KEY_KEEP_PIN: &str = "keep_pin";
 const KEY_USB_DRIVE: &str = "usb_drive";
 const KEY_USB_MODEM: &str = "usb_modem";
 const KEY_VPN: &str = "vpn";
+const KEY_AUTO_UPDATE: &str = "auto_update";
 const NO_LIMIT: &str = "none";
 const SAID_AS_TEXT: &str = "text";
 const SAID_AS_VOICE: &str = "voice";
@@ -167,6 +168,8 @@ pub struct Settings {
     pub is_modem: bool,
     /// True where that computer's packets leave through the tunnel alone.
     pub uses_tunnel: bool,
+    /// True where newer firmware is fetched and written by itself.
+    pub is_auto_update: bool,
 }
 
 impl Default for Settings {
@@ -195,6 +198,7 @@ impl Default for Settings {
             is_drive_shown: false,
             is_modem: false,
             uses_tunnel: false,
+            is_auto_update: true,
         }
     }
 }
@@ -279,11 +283,12 @@ pub enum Setting {
     Drive,
     Modem,
     Tunnel,
+    AutoUpdate,
 }
 
 impl Setting {
     // Every setting set where it stands, in the order the robot is told them.
-    pub(super) const ALL: [Setting; 39] = [
+    pub(super) const ALL: [Setting; 40] = [
         Setting::Edition,
         Setting::SignalAloud,
         Setting::TextOnly,
@@ -323,6 +328,7 @@ impl Setting {
         Setting::Drive,
         Setting::Modem,
         Setting::Tunnel,
+        Setting::AutoUpdate,
     ];
 
     pub(crate) fn is_switch(self) -> bool {
@@ -371,6 +377,7 @@ impl Setting {
             Setting::Drive => "usb_drive",
             Setting::Modem => "usb_modem",
             Setting::Tunnel => "vpn",
+            Setting::AutoUpdate => "auto_update",
         }
     }
 
@@ -391,7 +398,8 @@ impl Setting {
             | Setting::KeepPin
             | Setting::Drive
             | Setting::Modem
-            | Setting::Tunnel => Value::Switch(parse_switch(word)?),
+            | Setting::Tunnel
+            | Setting::AutoUpdate => Value::Switch(parse_switch(word)?),
             Setting::Model(_) => Value::Model(Model::parse(word)?),
             Setting::Effort(_) => Value::Effort(Effort::parse(word)?),
             Setting::Edition => Value::Step(parse_hour(word)?.map(u16::from)),
@@ -408,7 +416,7 @@ impl Setting {
 // What a model is told of a change of a setting: which changes wait for the owner's click, as `Settings::is_eased` holds them, and the words `Setting::parse_value` reads each value by.
 pub(super) fn to_change_description() -> String {
     format!(
-        "Change one of the device's settings. A change takes effect once your reply is over, but for one that leaves the device less safe or less private, a tool switched on, signal_read_aloud on, signal_said {SAID_AS_TEXT}, keep_sim_pin on, usb_drive on, usb_modem on or vpn off, which waits on its line for the user's click: the answer tells which, and of one that waits say so, and never that it is set. value is {ON} or {OFF} for a switch; for daily_news an hour 0 to {} of the device's clock, or {OFF}; for spending_limit {} dollars a month, or {NO_LIMIT}; for signal_fetch {} minutes, 0 for never; for signal_said {SAID_AS_TEXT} or {SAID_AS_VOICE}; for auto_replies {}; for auto_gap {} seconds; for auto_hourly {}; for a model {}, the cheapest first; for a reasoning {}; for pokedex_language {}.",
+        "Change one of the device's settings. A change takes effect once your reply is over, but for one that leaves the device less safe or less private, a tool switched on, signal_read_aloud on, signal_said {SAID_AS_TEXT}, keep_sim_pin on, usb_drive on, usb_modem on, vpn off or auto_update off, which waits on its line for the user's click: the answer tells which, and of one that waits say so, and never that it is set. value is {ON} or {OFF} for a switch; for daily_news an hour 0 to {} of the device's clock, or {OFF}; for spending_limit {} dollars a month, or {NO_LIMIT}; for signal_fetch {} minutes, 0 for never; for signal_said {SAID_AS_TEXT} or {SAID_AS_VOICE}; for auto_replies {}; for auto_gap {} seconds; for auto_hourly {}; for a model {}, the cheapest first; for a reasoning {}; for pokedex_language {}.",
         HOURS_IN_A_DAY - 1,
         to_listing(LIMITS, OR),
         to_listing(SIGNAL_WAKES, OR),
@@ -500,6 +508,7 @@ impl Settings {
             (Setting::Drive, Value::Switch(is_on)) => next.is_drive_shown = is_on,
             (Setting::Modem, Value::Switch(is_on)) => next.is_modem = is_on,
             (Setting::Tunnel, Value::Switch(is_on)) => next.uses_tunnel = is_on,
+            (Setting::AutoUpdate, Value::Switch(is_on)) => next.is_auto_update = is_on,
             (
                 Setting::Tool(_)
                 | Setting::SignalAloud
@@ -518,7 +527,8 @@ impl Settings {
                 | Setting::KeepPin
                 | Setting::Drive
                 | Setting::Modem
-                | Setting::Tunnel,
+                | Setting::Tunnel
+                | Setting::AutoUpdate,
                 _,
             ) => {}
         }
@@ -545,6 +555,7 @@ impl Settings {
             Setting::Drive => Value::Switch(self.is_drive_shown),
             Setting::Modem => Value::Switch(self.is_modem),
             Setting::Tunnel => Value::Switch(self.uses_tunnel),
+            Setting::AutoUpdate => Value::Switch(self.is_auto_update),
         }
     }
 
@@ -569,6 +580,8 @@ impl Settings {
             Setting::Modem => !next.is_modem || self.is_modem,
             // Without the tunnel that computer's packets leave in the open.
             Setting::Tunnel => next.uses_tunnel || !self.uses_tunnel,
+            // Without updates the device keeps the faults a newer build is rid of.
+            Setting::AutoUpdate => next.is_auto_update || !self.is_auto_update,
             Setting::TextOnly
             | Setting::Edition
             | Setting::Limit
@@ -624,7 +637,8 @@ impl Settings {
             | Setting::KeepPin
             | Setting::Drive
             | Setting::Modem
-            | Setting::Tunnel => {
+            | Setting::Tunnel
+            | Setting::AutoUpdate => {
                 if let Value::Switch(is_on) = self.value(setting) {
                     next = self.with_value(setting, Value::Switch(!is_on));
                 }
@@ -693,6 +707,7 @@ impl Settings {
             is_drive_shown: merge_field(self.is_drive_shown, default.is_drive_shown, stored.is_drive_shown),
             is_modem: merge_field(self.is_modem, default.is_modem, stored.is_modem),
             uses_tunnel: merge_field(self.uses_tunnel, default.uses_tunnel, stored.uses_tunnel),
+            is_auto_update: merge_field(self.is_auto_update, default.is_auto_update, stored.is_auto_update),
         }
     }
 
@@ -745,6 +760,7 @@ impl Settings {
             is_drive_shown: last_value(text, KEY_USB_DRIVE, switch).unwrap_or(default.is_drive_shown),
             is_modem: last_value(text, KEY_USB_MODEM, switch).unwrap_or(default.is_modem),
             uses_tunnel: last_value(text, KEY_VPN, switch).unwrap_or(default.uses_tunnel),
+            is_auto_update: last_value(text, KEY_AUTO_UPDATE, switch).unwrap_or(default.is_auto_update),
         }
     }
 
@@ -788,6 +804,7 @@ impl Settings {
         line(KEY_USB_DRIVE, &switch_word(self.is_drive_shown));
         line(KEY_USB_MODEM, &switch_word(self.is_modem));
         line(KEY_VPN, &switch_word(self.uses_tunnel));
+        line(KEY_AUTO_UPDATE, &switch_word(self.is_auto_update));
         text
     }
 
@@ -804,7 +821,7 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     // The lines of the settings the file of an earlier firmware lacks, as a new device has them.
-    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\nlimit 25\nmodel robot gpt-6.1-terra high\nmodel recollection gpt-6.1-terra high\nmodel notes gpt-6.1-terra high\nmodel news gpt-6.1-terra high\nmodel auto gpt-6.1-terra high\nmodel web gpt-6.1-terra high\nmodel bell gpt-6.1-terra high\nmodel rundowns gpt-6.1-terra high\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\n";
+    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\nlimit 25\nmodel robot gpt-6.1-terra high\nmodel recollection gpt-6.1-terra high\nmodel notes gpt-6.1-terra high\nmodel news gpt-6.1-terra high\nmodel auto gpt-6.1-terra high\nmodel web gpt-6.1-terra high\nmodel bell gpt-6.1-terra high\nmodel rundowns gpt-6.1-terra high\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\n";
 
     fn nearest_brightness(percent: u32) -> u8 {
         backlight::SCALE.nearest(percent)
@@ -842,6 +859,7 @@ pub(crate) mod tests {
                 is_drive_shown: true,
                 is_modem: true,
                 uses_tunnel: true,
+                is_auto_update: false,
             },
             Settings {
                 brightness: 100,
@@ -1020,6 +1038,7 @@ pub(crate) mod tests {
                 is_drive_shown: true,
                 is_modem: true,
                 uses_tunnel: true,
+                is_auto_update: false,
             },
         );
         assert_eq!(default.merge_stored(stored), stored);

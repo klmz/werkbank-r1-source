@@ -36,6 +36,7 @@ use crate::sys::uevent::Monitor;
 use crate::sys::{self, Epoll};
 use crate::timekeeper::Timing;
 use crate::translator::Translator;
+use crate::update::Updater;
 use crate::usb::drive::Drive;
 use crate::web::Web;
 use crate::wifi::radio::Radio;
@@ -149,6 +150,7 @@ impl App {
         let signal = require(&mut epoll, Epoll::add, Source::Signal, signal, Signal::fd);
         let drafts = require(&mut epoll, Epoll::add, Source::Drafts, Drafts::start(account.clone()), Drafts::fd);
         let calls = require(&mut epoll, Epoll::add, Source::Calls, Calls::start(online.clone(), format), Calls::fd);
+        let updater = require(&mut epoll, Epoll::add, Source::Update, Updater::start(online.clone()), Updater::fd);
         let cost_account = account.clone();
         let cost = require(&mut epoll, Epoll::add, Source::Cost, Cost::new(move || cost_account.ledger()), Cost::fd);
         let data = storage.within(&[]);
@@ -213,6 +215,7 @@ impl App {
                 signal,
                 drafts,
                 calls,
+                updater,
                 cost,
                 about,
                 timing,

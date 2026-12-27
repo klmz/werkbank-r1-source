@@ -145,6 +145,11 @@ impl App {
                     self.cycle.note_change(self.ui.set_rundown(status));
                 }
             }
+            Source::Update => {
+                if let Some(status) = self.parts.updater.latest() {
+                    self.cycle.note_change(self.ui.set_update(status));
+                }
+            }
             Source::Cost => {
                 if let Some((number, figures)) = self.parts.cost.latest() {
                     self.cycle.note_change(self.ui.set_cost(number, figures));

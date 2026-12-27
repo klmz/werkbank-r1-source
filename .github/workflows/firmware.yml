@@ -1,4 +1,4 @@
-# Builds the firmware from a clean checkout, as scripts/setupcodebase.sh does on a computer.
+# Checks the firmware, builds it from a clean checkout and, once the secret R1_UPDATE_KEY is set, publishes it signed for the devices to fetch (docs/firmware/update.md).
 name: firmware
 
 on:
@@ -14,9 +14,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  key:
+    runs-on: ubuntu-24.04
+    outputs:
+      public: ${{ steps.public.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: public
+        env:
+          R1_UPDATE_KEY: ${{ secrets.R1_UPDATE_KEY }}
+        run: |
+          if [[ -z "$R1_UPDATE_KEY" ]]; then
+            echo "::warning::no secret R1_UPDATE_KEY: this build takes no updates and is not published"
+            exit 0
+          fi
+          sudo apt-get update && sudo apt-get install -y python3-cryptography
+          echo "key=$(/usr/bin/python3 scripts/signupdate.py key)" >> "$GITHUB_OUTPUT"
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p r1-impshell --no-default-features --all-targets -- -D warnings
+      - run: cargo fmt --all -- --check
+      - run: cargo r1 visibility
+
   build:
+    needs: key
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    outputs:
+      number: ${{ steps.number.outputs.number }}
     steps:
       # The kernel's trees, LLVM and Rabbit's firmware need more room than the runner has free.
       - name: Free disk space
@@ -30,27 +65,68 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - id: number
+        run: echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Install host tools
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison flex gawk libssl-dev unzip zstd
+
+      - name: Take the updates' public key
+        if: needs.key.outputs.public != ''
+        env:
+          KEY: ${{ needs.key.outputs.public }}
+        run: echo "$KEY" > crates/funcore/assets/update/key.txt
 
       - name: Build
         run: scripts/setupcodebase.sh
 
       - name: Checksums
         run: |
+          cp crates/image/assets/vbmeta-open.img out/vbmeta.img
           cd out
-          sha256sum boot.img dtbo.img | tee SHA256SUMS
+          sha256sum boot.img dtbo.img vbmeta.img | tee SHA256SUMS
           ls -l
-          df -h /
 
       - uses: actions/upload-artifact@v4
         with:
-          name: firmware-${{ github.sha }}
+          name: firmware
           path: |
             out/boot.img
             out/dtbo.img
+            out/vbmeta.img
             out/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: [key, checks, build]
+    if: needs.key.outputs.public != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      NUMBER: ${{ needs.build.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: out
+      - name: Sign
+        env:
+          R1_UPDATE_KEY: ${{ secrets.R1_UPDATE_KEY }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y python3-cryptography
+          /usr/bin/python3 scripts/signupdate.py release "$NUMBER" out
+          tail -n +2 out/update.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$NUMBER" out/boot.img out/dtbo.img out/vbmeta.img out/SHA256SUMS out/update.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Build $NUMBER" \
+            --notes "Built from $GITHUB_SHA. A device with AUTO UPDATE on fetches it by itself."

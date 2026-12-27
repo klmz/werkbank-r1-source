@@ -26,6 +26,8 @@ const PRIORITY_MASK: u8 = 0x0f;
 const TRIES_SHIFT: u8 = 4;
 const SUCCESSFUL: u8 = 0x80;
 const MARKED_TRIES: u8 = 1;
+// As AOSP gives a slot made active.
+const ACTIVE_TRIES: u8 = 6;
 const SUFFIXES: [&str; 4] = ["_a", "_b", "_c", "_d"];
 const SUFFIX_KEY: &str = "androidboot.slot_suffix=";
 
@@ -99,8 +101,14 @@ pub fn index(suffix: &str) -> Option<usize> {
     SUFFIXES.iter().position(|entry| *entry == suffix)
 }
 
-/// Marks `slot` successful, keeping its priority.
-pub fn mark_successful(block: &mut [u8; CONTROL_SIZE], slot: usize) -> Result<Mark, ControlError> {
+/// The slot an update is written to while `slot` runs, and its partitions' suffix; none for a slot past the pair.
+pub fn spare(slot: usize) -> Option<(usize, &'static str)> {
+    let spare = 1usize.checked_sub(slot)?;
+    Some((spare, SUFFIXES[spare]))
+}
+
+// Holds the block to its magic and its checksum, and `slot` to the block's.
+fn check(block: &[u8; CONTROL_SIZE], slot: usize) -> Result<(), ControlError> {
     if le32(block, MAGIC_AT) != Some(MAGIC) {
         return Err(ControlError::BadMagic);
     }
@@ -110,13 +118,48 @@ pub fn mark_successful(block: &mut [u8; CONTROL_SIZE], slot: usize) -> Result<Ma
     if slot >= (block[SLOT_COUNT_AT] & SLOT_COUNT_MASK) as usize {
         return Err(ControlError::NoSuchSlot);
     }
+    Ok(())
+}
+
+fn seal(block: &mut [u8; CONTROL_SIZE]) {
+    let crc = crc32(&block[..CRC_AT]);
+    block[CRC_AT..].copy_from_slice(&crc.to_le_bytes());
+}
+
+/// Has the bootloader never choose `slot`, as while its partitions are written.
+pub fn close(block: &mut [u8; CONTROL_SIZE], slot: usize) -> Result<(), ControlError> {
+    check(block, slot)?;
+    block[SLOT_INFO_AT + slot * SLOT_INFO_SIZE] = 0;
+    seal(block);
+    Ok(())
+}
+
+/// Has the bootloader choose `slot` at the next start, as AOSP's `SetActiveBootSlot` does: first among the slots, not yet successful, and given up for the slot behind it once its tries are spent.
+pub fn activate(block: &mut [u8; CONTROL_SIZE], slot: usize) -> Result<(), ControlError> {
+    check(block, slot)?;
+    for other in 0..(block[SLOT_COUNT_AT] & SLOT_COUNT_MASK) as usize {
+        let info = &mut block[SLOT_INFO_AT + other * SLOT_INFO_SIZE];
+        if other != slot && *info & PRIORITY_MASK == PRIORITY_MASK {
+            *info -= 1;
+        }
+    }
+    let at = SLOT_INFO_AT + slot * SLOT_INFO_SIZE;
+    block[at..at + SLOT_INFO_SIZE].copy_from_slice(&[PRIORITY_MASK | (ACTIVE_TRIES << TRIES_SHIFT), 0]);
+    let suffix = SUFFIXES.get(slot).ok_or(ControlError::NoSuchSlot)?;
+    block[..suffix.len()].copy_from_slice(suffix.as_bytes());
+    seal(block);
+    Ok(())
+}
+
+/// Marks `slot` successful, keeping its priority.
+pub fn mark_successful(block: &mut [u8; CONTROL_SIZE], slot: usize) -> Result<Mark, ControlError> {
+    check(block, slot)?;
     let info = &mut block[SLOT_INFO_AT + slot * SLOT_INFO_SIZE];
     if *info & SUCCESSFUL != 0 {
         return Ok(Mark::Clean);
     }
     *info = (*info & PRIORITY_MASK) | (MARKED_TRIES << TRIES_SHIFT) | SUCCESSFUL;
-    let crc = crc32(&block[..CRC_AT]);
-    block[CRC_AT..].copy_from_slice(&crc.to_le_bytes());
+    seal(block);
     Ok(Mark::Dirty)
 }
 
@@ -149,6 +192,30 @@ mod tests {
         let mut block = with_slot_b(0x5f);
         assert_eq!(mark_successful(&mut block, 1), Ok(Mark::Dirty));
         assert_eq!(block, STOCK);
+    }
+
+    #[test]
+    fn update_takes_the_spare() {
+        assert_eq!((spare(0), spare(1), spare(2)), (Some((1, "_b")), Some((0, "_a")), None));
+        let mut block = STOCK;
+        assert_eq!(close(&mut block, 0), Ok(()));
+        assert_eq!(
+            (block[SLOT_INFO_AT], block[SLOT_INFO_AT + SLOT_INFO_SIZE]),
+            (0, 0x9f),
+            "the running slot stays first"
+        );
+        assert_eq!(activate(&mut block, 0), Ok(()));
+        assert_eq!(
+            (block[SLOT_INFO_AT], block[SLOT_INFO_AT + SLOT_INFO_SIZE]),
+            (0x6f, 0x9e),
+            "and is what is left to boot"
+        );
+        assert_eq!(&block[..2], b"_a");
+        assert_eq!(mark_successful(&mut block, 0), Ok(Mark::Dirty), "the checksum holds");
+        let mut corrupt = [0u8; CONTROL_SIZE];
+        assert_eq!(activate(&mut corrupt, 0), Err(ControlError::BadMagic));
+        assert_eq!((close(&mut corrupt, 0), corrupt), (Err(ControlError::BadMagic), [0u8; CONTROL_SIZE]));
+        assert_eq!(activate(&mut STOCK.clone(), 2), Err(ControlError::NoSuchSlot));
     }
 
     #[test]

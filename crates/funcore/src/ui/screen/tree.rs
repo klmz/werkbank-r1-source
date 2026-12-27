@@ -255,7 +255,7 @@ const FEATURES: [Node; 7] = [
     menu(Menu::Bell, BELL_ICON, &BELL_SETTINGS),
     extra(menu(Menu::Pokedex, POKEDEX_ICON, &POKEDEX_SETTINGS)),
 ];
-const SETTINGS: [Node; 14] = [
+const SETTINGS: [Node; 15] = [
     menu(Menu::Features, icon!("widgets"), &FEATURES),
     WIFI,
     menu(Menu::MobileData, CELL_ICON, &MOBILE_DATA_SETTINGS),
@@ -268,6 +268,7 @@ const SETTINGS: [Node; 14] = [
     menu(Menu::UsbDrive, DRIVE_ICON, &DRIVE_SETTINGS),
     COST,
     POWER,
+    setting(scene::AUTO_UPDATE, icon!("system_update_alt"), Setting::AutoUpdate),
     ABOUT,
     Node { presence: Presence::Unlocked, ..screen(scene::DEBUG, icon!("bug_report"), Destination::Debug) },
 ];
