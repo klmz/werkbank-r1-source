@@ -108,6 +108,7 @@ impl Ui {
             Some(Screen::Chat) => (Scene::Calm, Some(self.chat_sight())),
             Some(Screen::Pokedex) => (Scene::Calm, Some(sight_of(self.paged_visible_room(PageId::Pokedex)))),
             Some(Screen::Web) => (rapt(self.is_voiced()), Some(sight_of(self.paged_visible_room(PageId::Web)))),
+            Some(Screen::DeskPage) => (Scene::Calm, Some(sight_of(self.paged_visible_room(PageId::Desk)))),
             Some(Screen::Conversation) => (Scene::Calm, Some(self.conversation_sight())),
             Some(Screen::Talk) => (Scene::Calm, Some(self.talk_sight())),
             Some(Screen::Grid(_)) => (Scene::Calm, selection(&self.rolls.grid)),

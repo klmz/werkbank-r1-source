@@ -1,29 +1,26 @@
 use crate::crypto;
 use crate::log;
-use crate::net::pool::Pool;
-use crate::net::tls::Stream;
-use crate::net::{http, web};
+use crate::net::call::Caller;
 use crate::storage::Data;
 use crate::sync::Board;
 use crate::sys;
 use crate::wifi::radio::{self, NetworkDown, Online};
 use r1_funcore::domain::house::{
-    Access, DIRECTORY, FILE, FORGOTTEN_LINE, Fault, Found, Look, Next, Order, Piece, Report, Request, State, Task,
-    check_status, read_cards, read_state,
+    Access, DIRECTORY, FILE, FORGOTTEN_LINE, Fault, Found, Look, Next, Order, Piece, Report, State, Task, check_status,
+    read_cards, read_state,
 };
-use r1_funcore::net::tls::Purpose;
+use r1_funcore::net::call::Call;
 use std::error::Error;
 use std::io;
 use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
 
 struct Worker {
     board: Arc<Board<State>>,
     data: Data,
     online: Online,
-    pool: Pool,
+    caller: Caller,
 }
 
 fn failed(effect: &str, e: impl std::fmt::Display) -> Fault {
@@ -32,31 +29,8 @@ fn failed(effect: &str, e: impl std::fmt::Display) -> Fault {
 }
 
 impl Worker {
-    // Asks one request over a connection, which is left open for the next where it may be.
-    fn exchange(&self, mut stream: Stream, request: &Request) -> io::Result<(u16, Vec<u8>)> {
-        let start = Instant::now();
-        stream.set_fetch_start(start);
-        http::send(&mut stream, request.method, &request.target, &request.headers(), &request.body)?;
-        let mut answer = http::answer(&mut stream, request.method)?;
-        let body = answer.read_document(start)?;
-        let (status, is_reusable) = (answer.head.status, answer.is_reusable());
-        if is_reusable {
-            self.pool.put(&request.target, stream);
-        } else {
-            stream.close();
-        }
-        Ok((status, body))
-    }
-
-    fn ask(&self, request: &Request, down: &NetworkDown) -> Result<Vec<u8>, Fault> {
-        let idle = if request.may_reuse() { self.pool.take(&request.target, down) } else { None };
-        let reused = idle.and_then(|stream| self.exchange(stream, request).ok());
-        let (status, body) = match reused {
-            Some(answered) => answered,
-            None => web::reach(&request.target, Purpose::Http, down)
-                .and_then(|stream| self.exchange(stream, request))
-                .map_err(|e| failed(&format!("{request:?}"), e))?,
-        };
+    fn ask(&self, call: &Call, down: &NetworkDown) -> Result<Vec<u8>, Fault> {
+        let (status, body) = self.caller.ask(call, down).map_err(|e| failed(&format!("{call:?}"), e))?;
         check_status(status).map(|()| body)
     }
 
@@ -155,7 +129,7 @@ impl House {
     /// Starts the thread, which reads the kept connection once the partition is ready.
     pub fn start(data: Data, online: Online) -> io::Result<House> {
         let board = Arc::new(Board::new(State::default())?);
-        let worker = Worker { board: Arc::clone(&board), data, online, pool: Pool::default() };
+        let worker = Worker { board: Arc::clone(&board), data, online, caller: Caller::default() };
         thread::Builder::new().name("house".into()).spawn(move || worker.run())?;
         Ok(House { board })
     }
@@ -235,7 +209,7 @@ mod tests {
 
     fn worker(root: &std::path::Path) -> Worker {
         let board = Arc::new(Board::new(State::default()).unwrap());
-        Worker { board, data: Data::with_root(root), online: without_networks().online(), pool: Pool::default() }
+        Worker { board, data: Data::with_root(root), online: without_networks().online(), caller: Caller::default() }
     }
 
     fn next(worker: &Worker) -> Task {

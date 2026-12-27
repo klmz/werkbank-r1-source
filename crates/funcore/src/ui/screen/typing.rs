@@ -16,10 +16,14 @@ pub(crate) enum KeyboardId {
     Spelling,
     CallSearch,
     House,
+    // The keys a message to a thread of werkbank's is typed on.
+    Desk,
+    // The keys of the PIN that approves there and of the voice key.
+    DeskKeys,
 }
 
 impl KeyboardId {
-    pub(super) const ALL: [KeyboardId; 10] = [
+    pub(super) const ALL: [KeyboardId; 12] = [
         KeyboardId::Password,
         KeyboardId::Pin,
         KeyboardId::Passphrase,
@@ -30,6 +34,8 @@ impl KeyboardId {
         KeyboardId::Spelling,
         KeyboardId::CallSearch,
         KeyboardId::House,
+        KeyboardId::Desk,
+        KeyboardId::DeskKeys,
     ];
 }
 
@@ -46,6 +52,8 @@ impl Ui {
             KeyboardId::Spelling => &self.spellings.keys,
             KeyboardId::CallSearch => &self.calls.keys,
             KeyboardId::House => &self.house.keys,
+            KeyboardId::Desk => &self.desk.page.keys,
+            KeyboardId::DeskKeys => &self.desk.keys,
         }
     }
 
@@ -61,15 +69,19 @@ impl Ui {
             KeyboardId::Spelling => &mut self.spellings.keys,
             KeyboardId::CallSearch => &mut self.calls.keys,
             KeyboardId::House => &mut self.house.keys,
+            KeyboardId::Desk => &mut self.desk.page.keys,
+            KeyboardId::DeskKeys => &mut self.desk.keys,
         }
     }
 
     // The cells of a keyboard's line: a secret's beside the eye, the passphrase's as many as it may have, so that it stands on one, a typed text's across its room, a spelling's, a call search's and a card's in the large writing across the room under the bar.
     fn line_length(&self, id: KeyboardId) -> usize {
         match id {
-            KeyboardId::Password | KeyboardId::Pin => secret_cells(&self.ruler, self.ruler.under_bar().x),
+            KeyboardId::Password | KeyboardId::Pin | KeyboardId::DeskKeys => {
+                secret_cells(&self.ruler, self.ruler.under_bar().x)
+            }
             KeyboardId::Passphrase => MAX_LENGTH,
-            KeyboardId::Chat | KeyboardId::Pokedex | KeyboardId::Signal | KeyboardId::Web => {
+            KeyboardId::Chat | KeyboardId::Pokedex | KeyboardId::Signal | KeyboardId::Web | KeyboardId::Desk => {
                 self.ruler.text_cells().0.0
             }
             KeyboardId::Spelling | KeyboardId::CallSearch | KeyboardId::House => self.ruler.text_cells().0.1,
@@ -91,6 +103,7 @@ impl Ui {
             Some(Screen::Pokedex) if self.pokedex.is_typing => Some(KeyboardId::Pokedex),
             Some(Screen::Conversation) if self.signal.is_typing => Some(KeyboardId::Signal),
             Some(Screen::Web) if self.web.is_typing => Some(KeyboardId::Web),
+            Some(Screen::DeskPage) if self.desk.page.is_typing => Some(KeyboardId::Desk),
             _ => None,
         }
     }
@@ -100,7 +113,10 @@ impl Ui {
     }
 
     pub(in crate::ui) fn is_typing_text(&self) -> bool {
-        matches!(self.keys_up(), Some(KeyboardId::Chat | KeyboardId::Pokedex | KeyboardId::Signal | KeyboardId::Web))
+        matches!(
+            self.keys_up(),
+            Some(KeyboardId::Chat | KeyboardId::Pokedex | KeyboardId::Signal | KeyboardId::Web | KeyboardId::Desk)
+        )
     }
 
     pub(in crate::ui) fn on_keys(&self, y: i32) -> Option<KeyboardId> {
@@ -119,6 +135,8 @@ impl Ui {
             KeyboardId::Spelling => self.enter_spelling(now_ns),
             KeyboardId::CallSearch => self.enter_call_search(),
             KeyboardId::House => self.enter_house(now_ns),
+            KeyboardId::Desk => self.send_desk(now_ns),
+            KeyboardId::DeskKeys => self.enter_desk(now_ns),
         }
     }
 }

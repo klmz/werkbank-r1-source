@@ -10,6 +10,7 @@ use crate::camera::Camera;
 use crate::cell::Modem;
 use crate::chat::Chat;
 use crate::cost::Cost;
+use crate::desk::{Desk, Talk};
 use crate::display::fb::Framebuffer;
 use crate::display::recorder::Recorder;
 use crate::gallery::Gallery;
@@ -47,7 +48,7 @@ use r1_funcore::domain::app::cycle::Cycle;
 use r1_funcore::domain::app::light::Light;
 use r1_funcore::domain::app::{self, Boost};
 use r1_funcore::domain::camera::CallPicture;
-use r1_funcore::domain::{device, house, hue, magic, news, place, router, uses};
+use r1_funcore::domain::{desk, device, house, hue, magic, news, place, router, uses};
 use r1_funcore::gfx::panel::to_shape;
 use r1_funcore::gfx::refresh::REFRESH_NS;
 use r1_funcore::hw::power::alarm::Reason;
@@ -154,6 +155,10 @@ impl App {
         let updater = require(&mut epoll, Epoll::add, Source::Update, Updater::start(online.clone()), Updater::fd);
         let house = House::start(storage.within(&[house::DIRECTORY]), online.clone());
         let house = require(&mut epoll, Epoll::add, Source::House, house, House::fd);
+        let desk = Desk::start(storage.within(&[desk::DIRECTORY]), online.clone());
+        let desk = require(&mut epoll, Epoll::add, Source::Desk, desk, Desk::fd);
+        let desk_talk = Talk::start(account.clone(), storage.within(&[desk::DIRECTORY]), online.clone());
+        let desk_talk = require(&mut epoll, Epoll::add, Source::DeskTalk, desk_talk, Talk::fd);
         let house_alarm = Alarm::new(Reason::HouseCards);
         let house_alarm = require(&mut epoll, Epoll::add_wakeup, Source::HouseAlarm, house_alarm, Alarm::fd);
         let cost_account = account.clone();
@@ -222,6 +227,8 @@ impl App {
                 calls,
                 updater,
                 house,
+                desk,
+                desk_talk,
                 cost,
                 about,
                 timing,

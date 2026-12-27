@@ -25,11 +25,12 @@ pub(in crate::ui) enum TextRoomId {
 }
 
 impl TextRoomId {
-    const ALL: [TextRoomId; 6] = [
+    const ALL: [TextRoomId; 7] = [
         TextRoomId::Reader,
         TextRoomId::Chat,
         TextRoomId::Page(PageId::Pokedex),
         TextRoomId::Page(PageId::Web),
+        TextRoomId::Page(PageId::Desk),
         TextRoomId::Conversation,
         TextRoomId::Talk,
     ];
@@ -40,6 +41,7 @@ impl TextRoomId {
             Screen::Chat => TextRoomId::Chat,
             Screen::Pokedex => TextRoomId::Page(PageId::Pokedex),
             Screen::Web => TextRoomId::Page(PageId::Web),
+            Screen::DeskPage => TextRoomId::Page(PageId::Desk),
             Screen::Conversation => TextRoomId::Conversation,
             Screen::Talk => TextRoomId::Talk,
             _ => return None,
@@ -442,6 +444,7 @@ impl Ui {
         self.chat.room.plate.renew(self.ruler.room_size(), self.does_chat_show());
         self.lay_paged(PageId::Pokedex);
         self.lay_paged(PageId::Web);
+        self.lay_paged(PageId::Desk);
     }
 
     pub(in crate::ui) fn renew_rooms(&mut self) {

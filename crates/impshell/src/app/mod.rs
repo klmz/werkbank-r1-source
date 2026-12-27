@@ -14,6 +14,7 @@ use crate::camera::Camera;
 use crate::cell::Modem;
 use crate::chat::Chat;
 use crate::cost::Cost;
+use crate::desk::{Desk, Talk};
 use crate::display::backlight;
 use crate::display::fb::Framebuffer;
 use crate::display::recorder::Recorder;
@@ -85,6 +86,7 @@ sources! {
     Console, Uevent, Battery, Storage, Camera, Tilt, Gallery, Settings, Radio, Magic, Cost, Time, Logs, Suspend, Memos,
     Scribe, Talk, Editor, Aloud, Rundown, #[cfg(feature = "debug-shell")] Shell, About, Frames, Chat, Keys,
     Pokedex, Signal, Drafts, Bell, Cell, Microphone, Web, Setter, Curator, Router, Calls, Update, House, HouseAlarm,
+    Desk, DeskTalk,
 }
 
 fn mark_slot(cmdline: &str) -> bool {
@@ -161,6 +163,8 @@ struct Parts {
     calls: Calls,
     updater: Updater,
     house: House,
+    desk: Desk,
+    desk_talk: Talk,
     cost: Cost,
     about: About,
     timing: Arc<Timing>,
@@ -192,6 +196,8 @@ impl Parts {
             self.calls.is_off(),
             self.updater.is_off(),
             self.house.is_off(),
+            self.desk.is_off(),
+            self.desk_talk.is_off(),
             self.editor.is_off(),
             sound::is_off(),
         ])

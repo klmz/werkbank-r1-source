@@ -119,6 +119,7 @@ pub struct Ui {
     rundowns: screen::rundowns::Rundowns,
     spellings: screen::spellings::Spellings,
     house: screen::house::House,
+    desk: screen::desk::Desk,
     // The line of a list a click armed: the next click on it takes away what it stands for.
     armed: Option<(List, usize)>,
     notice_count: u32,
@@ -208,6 +209,7 @@ impl Ui {
         let typed_keys = || Keyboard::new(keys).with_forms(|form| ruler.heading.has(form) && ruler.body.has(form));
         let (chat_keys, pokedex_keys, signal_keys, web_keys) = (typed_keys(), typed_keys(), typed_keys(), typed_keys());
         let (spelling_keys, search_keys, house_keys) = (typed_keys(), typed_keys(), typed_keys());
+        let (desk_keys, desk_page_keys) = (typed_keys(), typed_keys());
         let rim = ruler.lines().0 as usize;
         let stamp = |svg: &str| Stamp::new(&read_icon(svg), band / PHI / LIVE_SHARE, rim);
         let (columns, rows) = (width.max(0) as usize, height.max(0) as usize);
@@ -249,6 +251,7 @@ impl Ui {
             rundowns: screen::rundowns::Rundowns::new(),
             spellings: screen::spellings::Spellings::new(spelling_keys),
             house: screen::house::House::new(house_keys),
+            desk: screen::desk::Desk::new(desk_keys, desk_page_keys),
             armed: None,
             notice_count: 0,
             tally: Tally::default(),
@@ -559,6 +562,9 @@ impl Ui {
                 | Screen::Chat
                 | Screen::Pokedex
                 | Screen::Web
+                | Screen::DeskPage
+                | Screen::DeskPin
+                | Screen::DeskKey
                 | Screen::Conversation,
             ) => self.keys_up().is_some_and(|id| !self.keyboard(id).is_resting()),
             Some(Screen::Themes) => {
@@ -713,6 +719,7 @@ impl Ui {
         self.let_go_chat();
         self.pokedex.let_go();
         self.web.let_go();
+        self.desk.page.let_go();
         for list in RequestList::ALL {
             self.let_go_request(list);
         }
@@ -727,6 +734,7 @@ impl Ui {
         self.leave_chat();
         self.leave_paged(PageId::Pokedex);
         self.leave_paged(PageId::Web);
+        self.leave_paged(PageId::Desk);
         for list in RequestList::ALL {
             self.leave_request_list(list);
         }

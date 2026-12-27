@@ -33,6 +33,7 @@ struct Aims {
     is_chat: bool,
     is_pokedex: bool,
     is_web: bool,
+    is_desk: bool,
     is_signal: bool,
     is_reader: bool,
     has_dial: bool,
@@ -57,6 +58,8 @@ struct Aims {
     pokedex_band: f32,
     web_scroll: f32,
     web_band: f32,
+    desk_scroll: f32,
+    desk_band: f32,
     signal_scroll: f32,
     signal_band: f32,
     dial: f32,
@@ -110,6 +113,8 @@ impl Ui {
         run(&mut self.pokedex.band, aims.pokedex_band, SLIDING, REST_DISTANCE, aims.is_pokedex, true);
         run(&mut self.web.room.scroll, aims.web_scroll, SCROLLING, REST_DISTANCE, aims.is_web, true);
         run(&mut self.web.band, aims.web_band, SLIDING, REST_DISTANCE, aims.is_web, true);
+        run(&mut self.desk.page.room.scroll, aims.desk_scroll, SCROLLING, REST_DISTANCE, aims.is_desk, true);
+        run(&mut self.desk.page.band, aims.desk_band, SLIDING, REST_DISTANCE, aims.is_desk, true);
         run(&mut self.signal.room.scroll, aims.signal_scroll, SCROLLING, REST_DISTANCE, aims.is_signal, true);
         run(&mut self.signal.band, aims.signal_band, SLIDING, REST_DISTANCE, aims.is_signal, true);
         run(&mut self.dial.roll, aims.dial, SLIDING, GRAIN, aims.has_dial, true);
@@ -153,6 +158,7 @@ impl Ui {
         let is_talk = self.screen == Some(Screen::Talk);
         let (is_chat, is_signal) = (self.does_chat_show(), self.does_conversation_show());
         let (is_pokedex, is_web) = (self.does_paged_show(PageId::Pokedex), self.does_paged_show(PageId::Web));
+        let is_desk = self.does_paged_show(PageId::Desk);
         let has_new_second = self.memos.recording.update(is_recording, now_ns);
         let has_new_second = has_new_second | self.translator.running.update(is_talk, now_ns);
         let has_new_second = has_new_second | self.count_voice_seconds(now_ns);
@@ -180,6 +186,7 @@ impl Ui {
             is_chat,
             is_pokedex,
             is_web,
+            is_desk,
             is_signal,
             is_reader,
             has_dial: dial_aim.is_some(),
@@ -204,6 +211,8 @@ impl Ui {
             pokedex_band: self.band_aim_of(KeyboardId::Pokedex),
             web_scroll: self.web.room.at as f32,
             web_band: self.band_aim_of(KeyboardId::Web),
+            desk_scroll: self.desk.page.room.at as f32,
+            desk_band: self.band_aim_of(KeyboardId::Desk),
             signal_scroll: self.conversation_aim(),
             signal_band: self.band_aim_of(KeyboardId::Signal),
             dial: dial_aim.unwrap_or(self.dial.roll.at),

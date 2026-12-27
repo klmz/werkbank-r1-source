@@ -29,6 +29,7 @@ pub(crate) const USB_MODEM: &str = "USB MODEM";
 pub(crate) const VPN: &str = "VPN";
 pub(crate) const TUNNEL: &str = "TUNNEL";
 pub(crate) const HOUSE: &str = "HOUSE";
+pub(crate) const WERKBANK: &str = "WERKBANK";
 pub(crate) const BRIGHTNESS: &str = "BRIGHTNESS";
 pub(crate) const VOLUME: &str = "VOLUME";
 pub(crate) const THEMES: &str = "THEMES";
@@ -86,12 +87,13 @@ pub(crate) const CHECKING: &str = "CHECKING";
 pub(crate) const KEEPING: &str = "KEEPING";
 pub(crate) const OPEN: &str = "OPEN";
 
-/// What the window that scans a code takes by it: the key to OpenAI's services, a tunnel's config, or the connection to Home Assistant.
+/// What the window that scans a code takes by it: the key to OpenAI's services, a tunnel's config, the connection to Home Assistant, or the pairing with werkbank.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scan {
     Key,
     Tunnel,
     House,
+    Desk,
 }
 
 impl Scan {
@@ -101,6 +103,7 @@ impl Scan {
             Scan::Key => "key",
             Scan::Tunnel => "router",
             Scan::House => "house",
+            Scan::Desk => "desk",
         };
         format!("{tag}: the window's viewfinder read a code of {bytes} bytes")
     }
@@ -204,6 +207,10 @@ pub enum Scene {
     House,
     // The keys a card's value or the address is typed on.
     HouseKeys,
+    DeskCode(KeyStep),
+    Desk,
+    DeskPage { is_typing: bool },
+    DeskKeys,
     Safe(SafeStep),
 }
 
@@ -286,6 +293,10 @@ impl Scene {
             Scene::HouseCode(step) => (HOUSE, step.to_word()),
             Scene::House => (HOUSE, ""),
             Scene::HouseKeys => ("KEYBOARD", HOUSE),
+            Scene::DeskCode(step) => (WERKBANK, step.to_word()),
+            Scene::Desk => (WERKBANK, ""),
+            Scene::DeskPage { is_typing } => ("WERKBANK PAGE", keys_word(is_typing)),
+            Scene::DeskKeys => ("KEYBOARD", WERKBANK),
             Scene::Safe(step) => ("SAFE", step.to_word()),
         }
     }
@@ -360,6 +371,10 @@ mod tests {
             (Scene::House, ("HOUSE", "")),
             (Scene::HouseKeys, ("KEYBOARD", "HOUSE")),
             (Scene::HouseCode(KeyStep::Keeping), ("HOUSE", "KEEPING")),
+            (Scene::Desk, ("WERKBANK", "")),
+            (Scene::DeskPage { is_typing: true }, ("WERKBANK PAGE", "KEYS")),
+            (Scene::DeskKeys, ("KEYBOARD", "WERKBANK")),
+            (Scene::DeskCode(KeyStep::Scanning), ("WERKBANK", "SCANNING")),
         ];
         for (scene, words) in table {
             assert_eq!(scene.to_words(), words, "{scene:?}");

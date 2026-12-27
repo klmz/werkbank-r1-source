@@ -1,5 +1,6 @@
 use super::cards::Card;
-use super::{Access, Fault, Piece, Press, Request, Standing};
+use super::{Access, Fault, Piece, Press, Standing};
+use crate::net::call::Call;
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::string::String;
@@ -25,9 +26,9 @@ pub enum Order {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Look {
     /// Where the device is not known there yet.
-    pub registration: Option<Request>,
-    pub cards: Request,
-    pub entities: Vec<(String, Request)>,
+    pub registration: Option<Call>,
+    pub cards: Call,
+    pub entities: Vec<(String, Call)>,
 }
 
 /// What the thread does next, one job each.
@@ -38,7 +39,7 @@ pub enum Task {
     // Takes a piece into the connection, which is written.
     Keep(Piece),
     Forget,
-    Press(Request),
+    Press(Call),
     Look(Box<Look>),
 }
 

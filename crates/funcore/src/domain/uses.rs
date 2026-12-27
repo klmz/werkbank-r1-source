@@ -57,6 +57,7 @@ impl Use {
                 Destination::SimPin => "pin",
                 Destination::Tunnel => "tunnel",
                 Destination::House => "house",
+                Destination::Desk => "werkbank",
                 Destination::Cost => "cost",
                 Destination::Power => "power",
                 Destination::About => "about",

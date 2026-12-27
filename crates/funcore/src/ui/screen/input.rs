@@ -227,6 +227,7 @@ impl Ui {
             _ if let Some(id) = self.on_keys(touch.start.1) => self.lift_keys(id, now_ns),
             Some(Screen::Keyboard) if self.is_on_eye(span) => self.networks.is_shown = !self.networks.is_shown,
             Some(Screen::Pin) if self.is_on_eye(span) => self.pin.is_shown = !self.pin.is_shown,
+            Some(Screen::DeskPin) if self.is_on_eye(span) => self.desk.is_shown = !self.desk.is_shown,
             _ => {}
         }
         None
@@ -271,7 +272,10 @@ impl Ui {
                 | Screen::Pin
                 | Screen::Spelling
                 | Screen::CallSearch
-                | Screen::HouseKeys,
+                | Screen::HouseKeys
+                | Screen::DeskPage
+                | Screen::DeskPin
+                | Screen::DeskKey,
             ) => {}
             Some(Screen::Signal) => self.pick_signal(),
             Some(Screen::Calls) => self.pick_call(),
@@ -310,6 +314,7 @@ impl Ui {
             Some(Screen::Rundown) => self.act_on_rundown(now_ns),
             Some(Screen::Spellings) => self.pick_spelling(now_ns),
             Some(Screen::House) => self.pick_house(now_ns),
+            Some(Screen::Desk) => self.pick_desk(now_ns),
             Some(Screen::Volume) => self.choose_next_channel(),
             Some(Screen::Roll(Kind::Photo) | Screen::Brightness) => self.go_back(now_ns),
             Some(Screen::Reader) => self.reader.room.scroll.speed -= SCROLLING.launch_speed(self.ruler.gap as f32),
@@ -431,6 +436,14 @@ impl Ui {
             }
             (Event::PttUp, Some(Screen::Web)) => {
                 self.release_web(now_ns);
+                None
+            }
+            (Event::PttDown, Some(Screen::DeskPage)) => {
+                self.press_desk(now_ns);
+                None
+            }
+            (Event::PttUp, Some(Screen::DeskPage)) => {
+                self.release_desk(now_ns);
                 None
             }
             (Event::PttDown, Some(Screen::Conversation)) => {

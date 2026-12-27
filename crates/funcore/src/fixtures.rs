@@ -288,7 +288,7 @@ fn file_paths_stable() {
     use crate::base::file_names::numbered_file;
     use crate::base::time::stamp::to_stamp;
     use crate::cell;
-    use crate::domain::{chat, flash, house, hue, magic, news, router, settings, signal};
+    use crate::domain::{chat, desk, flash, house, hue, magic, news, router, settings, signal};
     use crate::net::wireguard;
     use crate::storage::{CHAT, CHAT_DAYS, CHAT_PRIVATE, CHAT_TALK, INTERFACE, OPENAI, PICTURE_EXTENSION};
     use crate::wifi::{self, known, places, station};
@@ -330,6 +330,7 @@ fn file_paths_stable() {
         (router::DIRECTORY, wireguard::config::FILE, ".r1metal/router/tunnel"),
         (hue::DIRECTORY, hue::FILE, ".r1metal/hue/bridge"),
         (house::DIRECTORY, house::FILE, ".r1metal/house/access"),
+        (desk::DIRECTORY, desk::FILE, ".r1metal/desk/access"),
         (CHAT, chat::CORE_FILE, "chat/core.md"),
         (CHAT, chat::KNOWLEDGE_FILE, "chat/knowledge.md"),
         (CHAT_TALK, &transcript::file_name("20261016"), "chat/talk/20261016.md"),

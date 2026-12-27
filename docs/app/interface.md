@@ -11,6 +11,7 @@ All themes present the same screen tree (`TREE` in `ui/screen/tree.rs`), walked 
 | Top level | Behind it |
 |---|---|
 | `CHAT`, the robot's place, home's first in every theme: Stage's slot, Deck's card, Rail's first cell, and where the robot stands apart from the lines, Dial's, Terminal's and Companion's square and Pads' display, the robot itself ([Home and the menus](#home-and-the-menus)); its icon is the robot's drawing in the mark colour ([Style guide](style-guide.md#9-the-robot)); no other level lists it | no stage; opens the conversation |
+| `WERKBANK` | no stage; opens werkbank's projects ([Werkbank](werkbank.md)); in Rail on a click alone |
 | `HOUSE` | no stage; opens Home Assistant's cards ([House](house.md)); in Rail on a click alone |
 | `SIGNAL` | no stage; opens Signal's conversations, or the link window while the R1 is not linked |
 | `CALLS` | no stage; opens Signal's calls; shown while the R1 is linked ([Calls](#calls)) |
@@ -36,6 +37,7 @@ In the other six themes each stage of the tree is a menu, a list of lines (`ui/s
 | Line | Subtitle |
 |---|---|
 | `CHAT` | `HOLD TO TALK` |
+| `WERKBANK` | what waits for the owner there as it was last read (`3 WAITING`), else `CHAT AND BOARD`, or `NOT PAIRED` ([Werkbank](werkbank.md)) |
 | `HOUSE` | how many cards there are (`2 CARDS`), `NO CARDS`, `NOT SET UP`, or why the last look came to nothing ([House](house.md)) |
 | `SIGNAL` | `3 UNREAD` or `ALL READ`; `LINK A PHONE` while the R1 is not linked |
 | `CALLS` | `2 MISSED` while calls not seen yet wait, else `NONE MISSED`, or `NO CALLS YET` |
@@ -70,7 +72,7 @@ The counts come from the threads that own the files (`Tally`), each replacing it
 
 **Suggestions (Companion).** Companion's home begins with the robot's place, then lists `PHOTO`, `PICTURES` and `NEWS` (`SUGGESTED`), then `EVERYTHING`, which opens the tree's lines, all but `CHAT`, as rows like every list of Companion: an icon in the mark colour before the name, on no card. A suggestion has no subtitle.
 
-**Uses.** Every run of a menu action, in every theme, whether started by hand on the stages, a menu or a suggestion, or by the conversation (`Ui::run_action`), and in Rail a screen the pane opened once a click gives it the wheel (`Ui::enter_rail_screen`), is kept by its word (`Use::to_word`): `chat`, `signal`, `calls`, `photo`, `video`, `pictures`, `videos`, `notes`, `translator`, `news`, `rundowns`, `spellings`, `web`, `pokedex`, `wifi`, `brightness`, `volume`, `themes`, `colours`, `clock`, `bell`, `passphrase`, `pin`, `tunnel`, `house`, `cost`, `power`, `about`, `memory`, `days`, `forget`, `debug`. The `settings` thread appends it with its UTC second to `.r1metal/analytics/uses`, whatever the logging ([Storage](../firmware/storage.md)).
+**Uses.** Every run of a menu action, in every theme, whether started by hand on the stages, a menu or a suggestion, or by the conversation (`Ui::run_action`), and in Rail a screen the pane opened once a click gives it the wheel (`Ui::enter_rail_screen`), is kept by its word (`Use::to_word`): `chat`, `signal`, `calls`, `photo`, `video`, `pictures`, `videos`, `notes`, `translator`, `news`, `rundowns`, `spellings`, `web`, `pokedex`, `wifi`, `brightness`, `volume`, `themes`, `colours`, `clock`, `bell`, `passphrase`, `pin`, `tunnel`, `house`, `werkbank`, `cost`, `power`, `about`, `memory`, `days`, `forget`, `debug`. The `settings` thread appends it with its UTC second to `.r1metal/analytics/uses`, whatever the logging ([Storage](../firmware/storage.md)).
 
 Above the suggestions the robot speaks at most two lines: a greeting by hour (`Good morning.` from 05:00, `Good afternoon.` from 12:00, `Good evening.` from 18:00, `Good night.` from 22:00, `Hello.` while the time is unknown), then, where they apply, `I am low, at 12%. A cable soon?`, `Anna wrote.` or `3 people wrote.` while Signal messages wait unread, `Today's news is ready.`, `I keep 3 notes.` (`I keep a note.`), and `I am at 64%.` or `I am on the cable, at 64%.`. A sentence that does not fit is dropped; a full greeting reads `Good afternoon. Today's news is ready. I keep 3 notes. I am at 64%.`
 

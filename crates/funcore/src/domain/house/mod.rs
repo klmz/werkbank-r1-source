@@ -15,9 +15,9 @@ use crate::base::json::{escape, text_at, unescape};
 use crate::base::lines::value;
 use crate::codec::http::{FORBIDDEN, GET, OK, POST, Target, UNAUTHORIZED};
 use crate::domain::device::FIRMWARE;
+use crate::net::call::Call;
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec::Vec;
 
 pub const DIRECTORY: &str = ".r1metal/house";
 pub const FILE: &str = "access";
@@ -139,13 +139,16 @@ impl Access {
         Standing { address: self.address.clone(), has_token: self.token.is_some() }
     }
 
-    fn request(&self, method: &'static str, path: &str, body: String) -> Option<Request> {
+    fn request(&self, method: &'static str, path: &str, body: String) -> Option<Call> {
         let target = Target::parse(&format!("{SECURE}{}{path}", self.address.as_ref()?))?;
-        Some(Request { method, target, bearer: format!("Bearer {}", self.token.as_ref()?), body: body.into_bytes() })
+        let bearer = format!("Bearer {}", self.token.as_ref()?);
+        let call = Call::new(method, target, ("Authorization", bearer), body.into_bytes());
+        // A press is made once.
+        Some(call.repeatable(method == GET))
     }
 
     // Tells the integration of the device; without a push token, as the device asks by itself.
-    fn registration(&self) -> Option<Request> {
+    fn registration(&self) -> Option<Call> {
         let body = format!(
             r#"{{"device_id":"{}","name":"{NAME}","push_token":null,"app_version":"{FIRMWARE} {}","schema":1}}"#,
             self.device,
@@ -154,15 +157,15 @@ impl Access {
         self.request(POST, "/api/miniem/register", body)
     }
 
-    fn cards(&self) -> Option<Request> {
+    fn cards(&self) -> Option<Call> {
         self.request(GET, &format!("/api/miniem/cards?device_id={}", self.device), String::new())
     }
 
-    fn entity(&self, id: &str) -> Option<Request> {
+    fn entity(&self, id: &str) -> Option<Call> {
         self.request(GET, &format!("/api/states/{id}"), String::new())
     }
 
-    fn press(&self, press: &Press) -> Option<Request> {
+    fn press(&self, press: &Press) -> Option<Call> {
         self.request(POST, "/api/miniem/action", press.to_body(&self.device))
     }
 }
@@ -177,34 +180,6 @@ pub(crate) struct Standing {
 impl Standing {
     pub(crate) const fn is_ready(&self) -> bool {
         self.address.is_some() && self.has_token
-    }
-}
-
-/// A request to Home Assistant.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Request {
-    pub method: &'static str,
-    pub target: Target,
-    bearer: String,
-    pub body: Vec<u8>,
-}
-
-// The token is told by no log.
-impl core::fmt::Debug for Request {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{} {}", self.method, self.target.path)
-    }
-}
-
-impl Request {
-    pub fn headers(&self) -> Vec<(&str, &str)> {
-        let kind = (!self.body.is_empty()).then_some(("Content-Type", "application/json"));
-        [("Authorization", self.bearer.as_str()), ("Accept", "application/json")].into_iter().chain(kind).collect()
-    }
-
-    /// True where it may go over a connection an earlier one left open: one that changes nothing, and so may be asked twice.
-    pub fn may_reuse(&self) -> bool {
-        self.method == GET
     }
 }
 

@@ -1,6 +1,6 @@
 use super::bar::BarWords;
 use super::typing::KeyboardId;
-use super::{Screen, Stopwatch, View, pokedex, seconds_since, web};
+use super::{Screen, Stopwatch, View, desk, pokedex, seconds_since, web};
 use crate::base::time::write_duration;
 use crate::domain::gallery::Kind;
 use crate::domain::scene::KEYS;
@@ -36,6 +36,8 @@ pub(crate) struct Meter {
 pub(in crate::ui) enum PageId {
     Pokedex,
     Web,
+    // A thread or a proposal of werkbank's.
+    Desk,
 }
 
 // What such a screen tells by itself: its name, and while no page shows its line's word, the bar's with the keys up, and what stands in the room.
@@ -51,6 +53,7 @@ impl PageId {
         match self {
             PageId::Pokedex => pokedex::WORDS,
             PageId::Web => web::WORDS,
+            PageId::Desk => desk::WORDS,
         }
     }
 
@@ -58,6 +61,7 @@ impl PageId {
         match self {
             PageId::Pokedex => Screen::Pokedex,
             PageId::Web => Screen::Web,
+            PageId::Desk => Screen::DeskPage,
         }
     }
 
@@ -65,6 +69,7 @@ impl PageId {
         match self {
             PageId::Pokedex => VoiceId::Pokedex,
             PageId::Web => VoiceId::Web,
+            PageId::Desk => VoiceId::Desk,
         }
     }
 
@@ -72,6 +77,7 @@ impl PageId {
         match self {
             PageId::Pokedex => KeyboardId::Pokedex,
             PageId::Web => KeyboardId::Web,
+            PageId::Desk => KeyboardId::Desk,
         }
     }
 }
@@ -269,11 +275,19 @@ pub(in crate::ui) enum VoiceId {
     Web,
     Bell,
     Rundowns,
+    Desk,
 }
 
 impl VoiceId {
-    const ALL: [VoiceId; 6] =
-        [VoiceId::Chat, VoiceId::Pokedex, VoiceId::Signal, VoiceId::Web, VoiceId::Bell, VoiceId::Rundowns];
+    const ALL: [VoiceId; 7] = [
+        VoiceId::Chat,
+        VoiceId::Pokedex,
+        VoiceId::Signal,
+        VoiceId::Web,
+        VoiceId::Bell,
+        VoiceId::Rundowns,
+        VoiceId::Desk,
+    ];
 
     // The voice of a screen that has one.
     const fn of(screen: Screen) -> Option<VoiceId> {
@@ -284,6 +298,7 @@ impl VoiceId {
             Screen::Web => Some(VoiceId::Web),
             Screen::Bell => Some(VoiceId::Bell),
             Screen::Rundowns => Some(VoiceId::Rundowns),
+            Screen::DeskPage => Some(VoiceId::Desk),
             _ => None,
         }
     }
@@ -291,7 +306,7 @@ impl VoiceId {
     // A voice whose screen a press out of a sleep leaves to talk to the robot: a job's of its own, not the robot's or a list's.
     const fn is_left_waking(self) -> bool {
         match self {
-            VoiceId::Pokedex | VoiceId::Signal | VoiceId::Web => true,
+            VoiceId::Pokedex | VoiceId::Signal | VoiceId::Web | VoiceId::Desk => true,
             VoiceId::Chat | VoiceId::Bell | VoiceId::Rundowns => false,
         }
     }
@@ -306,6 +321,7 @@ impl Ui {
             VoiceId::Web => &self.web.voice,
             VoiceId::Bell => &self.bells.request.voice,
             VoiceId::Rundowns => &self.rundowns.request.voice,
+            VoiceId::Desk => &self.desk.page.voice,
         }
     }
 
@@ -317,6 +333,7 @@ impl Ui {
             VoiceId::Web => &mut self.web.voice,
             VoiceId::Bell => &mut self.bells.request.voice,
             VoiceId::Rundowns => &mut self.rundowns.request.voice,
+            VoiceId::Desk => &mut self.desk.page.voice,
         }
     }
 
@@ -329,10 +346,11 @@ impl Ui {
             VoiceId::Web => self.does_paged_show(PageId::Web),
             VoiceId::Bell => self.does_bell_list_show(),
             VoiceId::Rundowns => self.does_rundown_list_show(),
+            VoiceId::Desk => self.does_paged_show(PageId::Desk),
         }
     }
 
-    pub(crate) fn voices(&self) -> [(&Voice, bool); 6] {
+    pub(crate) fn voices(&self) -> [(&Voice, bool); 7] {
         VoiceId::ALL.map(|id| (self.voice(id), self.does_voice_show(id)))
     }
 
@@ -419,6 +437,7 @@ impl Ui {
         match paged {
             PageId::Pokedex => &self.pokedex,
             PageId::Web => &self.web,
+            PageId::Desk => &self.desk.page,
         }
     }
 
@@ -426,6 +445,7 @@ impl Ui {
         match paged {
             PageId::Pokedex => &mut self.pokedex,
             PageId::Web => &mut self.web,
+            PageId::Desk => &mut self.desk.page,
         }
     }
 
@@ -588,6 +608,8 @@ impl Ui {
                 | Screen::Pin
                 | Screen::Spelling
                 | Screen::CallSearch
+                | Screen::DeskPin
+                | Screen::DeskKey
                 | Screen::Key
                 | Screen::Safe
                 | Screen::Ring
@@ -619,6 +641,7 @@ impl Ui {
             VoiceId::Signal => !self.signal.is_typing,
             VoiceId::Web => !self.web.is_typing,
             VoiceId::Bell | VoiceId::Rundowns => true,
+            VoiceId::Desk => self.does_desk_hear(),
         }
     }
 
@@ -634,6 +657,7 @@ impl Ui {
             VoiceId::Web => self.web.bids.push(Bid::Overhear),
             VoiceId::Bell => self.overhear_request(RequestList::Bell),
             VoiceId::Rundowns => self.overhear_request(RequestList::Rundowns),
+            VoiceId::Desk => self.desk.page.bids.push(Bid::Overhear),
         }
     }
 
@@ -676,6 +700,12 @@ impl Ui {
             VoiceId::Rundowns => {
                 self.enter_rail_screen();
                 self.press_request(RequestList::Rundowns);
+            }
+            VoiceId::Desk => {
+                self.enter_rail_screen();
+                if is_heard {
+                    self.press_desk(press_ns);
+                }
             }
         }
     }
@@ -721,6 +751,7 @@ impl Ui {
             VoiceId::Web => self.web.bids.push(Bid::Drop),
             VoiceId::Bell => self.drop_request_press(RequestList::Bell),
             VoiceId::Rundowns => self.drop_request_press(RequestList::Rundowns),
+            VoiceId::Desk => self.desk.page.bids.push(Bid::Drop),
         }
     }
 }

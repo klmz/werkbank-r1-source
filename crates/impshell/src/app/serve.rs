@@ -149,6 +149,14 @@ impl App {
                 let report = self.parts.house.latest();
                 self.cycle.note_change(self.ui.take_house_report(report, now));
             }
+            Source::Desk => {
+                let report = self.parts.desk.latest();
+                self.cycle.note_change(self.ui.take_desk_report(report, now));
+            }
+            Source::DeskTalk => {
+                let said = self.parts.desk_talk.latest();
+                self.cycle.note_change(self.ui.take_desk_said(said, now));
+            }
             Source::HouseAlarm => {
                 self.house_alarm.acknowledge();
                 self.house_at.forget();

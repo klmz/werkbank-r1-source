@@ -5,10 +5,10 @@ use crate::domain::camera::Viewfinder;
 use crate::domain::cause::Cause;
 use crate::domain::chat::tools::Destination;
 use crate::domain::gallery::Kind;
-use crate::domain::house;
 use crate::domain::router::{self, Asker, Order};
 use crate::domain::scene::{self, CHECKING, KEEPING, KeyStep, SCANNING, Scan, Scene};
 use crate::domain::uses::Use;
+use crate::domain::{desk, house};
 use crate::gfx::Rect;
 use crate::net::wireguard::config::Flaw;
 use crate::openai::key::{self, CheckResult, Report, SCAN_COMMAND};
@@ -18,6 +18,7 @@ use crate::ui::grid::Grid;
 use crate::ui::item::Item;
 use crate::ui::robot::Reaction;
 use crate::ui::screen::Screen;
+use crate::ui::screen::desk::{PAIRING_OR_KEY, fault_word};
 use crate::ui::screen::house::TOKEN_OR_ADDRESS;
 use crate::ui::view::lines::List;
 use crate::ui::view::window::Window;
@@ -40,6 +41,8 @@ const KEY_SET: &str = "KEY SET";
 const CONFIG_SET: &str = "CONFIG SET";
 const NOT_A_KEY: &str = "NOT A KEY";
 const NOT_FROM_HOUSE: &str = "NO ADDRESS, NO TOKEN";
+const NOT_FROM_DESK: &str = "NO PAIRING, NO KEY";
+const CODE_REFUSED: &str = "CODE REFUSED";
 const NOT_KEPT: &str = "NOT KEPT";
 const NONE_KNOWN: &str = "NONE KNOWN";
 const SCAN_CODE: &str = "SCAN QR CODE";
@@ -80,7 +83,7 @@ enum Step {
     Done,
 }
 
-// The window that takes by a scanned code what the device keeps: the key to OpenAI's services, a tunnel's config, or the connection to Home Assistant.
+// The window that takes by a scanned code what the device keeps: the key to OpenAI's services, a tunnel's config, the connection to Home Assistant, or the pairing with werkbank.
 pub(crate) struct Keying {
     subject: Scan,
     step: Step,
@@ -126,6 +129,7 @@ impl Keying {
             Scan::Key => Scene::Key(step),
             Scan::Tunnel => Scene::Tunnel(step),
             Scan::House => Scene::HouseCode(step),
+            Scan::Desk => Scene::DeskCode(step),
         }
     }
 }
@@ -137,12 +141,14 @@ fn write_speech(ui: &Ui, text: &mut String) {
         (Scan::Tunnel, Step::Asking) if ui.has_tunnel == Some(true) => "I keep a tunnel's config.",
         (Scan::Tunnel, Step::Asking) => "I keep no tunnel's config.",
         (Scan::House, Step::Asking) => "I need its address and a token.",
+        (Scan::Desk, Step::Asking) => "I need the code on werkbank's page.",
+        (Scan::Desk, Step::Keeping) => "I ask werkbank.",
         (_, Step::Scanning) => "Show me the code.",
         (_, Step::Checking(_)) => "I ask OpenAI.",
         (_, Step::Keeping) => "I keep it.",
         (Scan::Key, Step::Done) => "The key works.",
         (Scan::Tunnel, Step::Done) => "The config is kept.",
-        (Scan::House, Step::Done) => "I keep it.",
+        (Scan::House | Scan::Desk, Step::Done) => "I keep it.",
     });
 }
 
@@ -243,6 +249,27 @@ impl Ui {
         true
     }
 
+    // Opens over werkbank's lines, scanning at once.
+    pub(super) fn open_desk_scan(&mut self) {
+        self.open_keying(Scan::Desk, scene::WERKBANK, Some(Screen::Desk));
+        self.scan_key();
+    }
+
+    // Takes what pairing by the code the window read, or keeping the key on it, came to; true if the screen changed.
+    pub(super) fn note_desk_kept(&mut self, result: &Result<(), desk::Fault>, now_ns: u64) -> bool {
+        if !self.does_window_ask(Scan::Desk) || self.keying.step != Step::Keeping {
+            return false;
+        }
+        self.end_keeping(result.is_ok(), now_ns);
+        if let Err(fault) = result {
+            self.keying.failure = Some(match fault {
+                desk::Fault::Unpaired | desk::Fault::Told(_) => CODE_REFUSED,
+                desk::Fault::Offline | desk::Fault::NoAnswer => fault_word(fault),
+            });
+        }
+        true
+    }
+
     fn end_keeping(&mut self, is_kept: bool, now_ns: u64) {
         if is_kept {
             self.finish_key();
@@ -274,6 +301,7 @@ impl Ui {
             (Scan::Key, Step::Done, 0) => Some(Item::new("DONE", "THE KEY WORKS").with_icon(DONE_ICON)),
             (Scan::Tunnel, Step::Done, 0) => Some(Item::new("DONE", "THE CONFIG IS KEPT").with_icon(DONE_ICON)),
             (Scan::House, Step::Done, 0) => Some(Item::new("DONE", self.house_need()).with_icon(DONE_ICON)),
+            (Scan::Desk, Step::Done, 0) => Some(Item::new("DONE", self.desk_need()).with_icon(DONE_ICON)),
             (_, Step::Done, _) => None,
             (Scan::Key, _, SCAN_LINE) => {
                 Some(Item::lead(SCAN_CODE, format!("MADE BY {SCAN_COMMAND}")).with_icon(SCAN_ICON))
@@ -287,6 +315,7 @@ impl Ui {
             }
             (Scan::Tunnel, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, "OF A WIREGUARD CONFIG").with_icon(SCAN_ICON)),
             (Scan::House, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, TOKEN_OR_ADDRESS).with_icon(SCAN_ICON)),
+            (Scan::Desk, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, PAIRING_OR_KEY).with_icon(SCAN_ICON)),
             (Scan::Tunnel, _, OTHER_LINE) if self.has_tunnel == Some(true) => {
                 Some(Item::lead(scene::FORGET, "THE CONFIG THAT IS KEPT").with_icon(FORGET_ICON))
             }
@@ -336,6 +365,7 @@ impl Ui {
         match self.screen {
             Some(Screen::Cost) => self.deal_cost(),
             Some(Screen::House) => self.lay_house(),
+            Some(Screen::Desk) => self.lay_desk(),
             None => self.deal_menu(),
             _ => {}
         }
@@ -356,7 +386,7 @@ impl Ui {
             }
             (Step::Asking, Scan::Key) => return self.run_action(Use::Open(Destination::Wifi), now_ns),
             (Step::Asking, Scan::Tunnel) => self.keying.order = Some(Order::Forget),
-            (Step::Asking, Scan::House) => {}
+            (Step::Asking, Scan::House | Scan::Desk) => {}
             (Step::Scanning, _) => self.ask_key(),
             (Step::Checking(_) | Step::Keeping, _) => {}
             (Step::Done, _) => self.close_key(),
@@ -457,6 +487,19 @@ impl Ui {
         }
     }
 
+    fn take_desk_scan(&mut self, code: &[u8], now_ns: u64) {
+        match core::str::from_utf8(code).ok().and_then(desk::Piece::parse) {
+            Some(piece) => {
+                self.desk.orders.push(desk::Order::Keep(piece));
+                (self.keying.step, self.keying.failure) = (Step::Keeping, None);
+            }
+            None => {
+                self.keying.failure = Some(NOT_FROM_DESK);
+                self.react(Reaction::Shake, now_ns);
+            }
+        }
+    }
+
     /// Takes a scanned code's bytes; what the window that scans took it for, where the screen changed.
     #[must_use]
     pub fn take_scan(&mut self, code: &[u8], now_ns: u64) -> Option<Scan> {
@@ -468,6 +511,7 @@ impl Ui {
             Scan::Key => self.take_key_scan(code, now_ns),
             Scan::Tunnel => self.take_tunnel_scan(code, now_ns),
             Scan::House => self.take_house_scan(code, now_ns),
+            Scan::Desk => self.take_desk_scan(code, now_ns),
         }
         Some(self.keying.subject)
     }
@@ -542,6 +586,7 @@ impl Ui {
             Scan::Key => self.is_keyed == Some(true),
             Scan::Tunnel => self.has_tunnel == Some(true),
             Scan::House => self.is_house_ready(),
+            Scan::Desk => self.is_desk_paired(),
         };
         let silent_status = match (&self.keying.step, self.keying.subject) {
             (Step::Asking, _) if is_kept => KEPT,
@@ -551,7 +596,7 @@ impl Ui {
             (Step::Keeping, _) => KEEPING,
             (Step::Done, Scan::Key) => KEY_SET,
             (Step::Done, Scan::Tunnel) => CONFIG_SET,
-            (Step::Done, Scan::House) => KEPT,
+            (Step::Done, Scan::House | Scan::Desk) => KEPT,
         };
         let words = BarWords {
             status: self.keying.failure,

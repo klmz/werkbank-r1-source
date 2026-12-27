@@ -135,6 +135,7 @@ impl App {
         self.steer_voices();
         self.steer_gatherings();
         self.steer_house();
+        self.steer_desk();
         self.steer_router();
         self.steer_radio();
         self.steer_tilt();
@@ -305,6 +306,20 @@ impl App {
         self.parts.about.want(self.ui.is_about_wanted().then_some(()));
         self.parts.rundown.want(self.ui.is_rundown_on());
         self.parts.updater.want(self.ui.is_update_wanted());
+    }
+
+    fn steer_desk(&mut self) {
+        self.parts.desk.want(self.ui.desk_place());
+        for order in self.ui.take_desk_orders() {
+            self.parts.desk.ask(order);
+        }
+        // The thread that shows is told before a recording ends in it.
+        self.parts.desk_talk.set_place(self.ui.desk_thread());
+        self.parts.desk_talk.want(self.ui.is_desk_heard());
+        let bids = self.ui.take_desk_bids();
+        if !bids.is_empty() {
+            self.parts.desk_talk.ask(bids);
+        }
     }
 
     fn steer_house(&mut self) {

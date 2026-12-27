@@ -16,6 +16,7 @@ mod clock;
 mod cost;
 mod crew;
 mod crypto;
+mod desk;
 mod display;
 mod gallery;
 mod house;

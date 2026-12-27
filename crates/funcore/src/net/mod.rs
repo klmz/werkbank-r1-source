@@ -1,6 +1,7 @@
-//! The protocols of a station in a network: ARP, DHCP, IPv6, DNS, connection racing, TCP's settings, TLS, WebSocket, SNTP and ICMP; a document fetched over HTTPS; a call's media packets: RTP, RTCP and SRTP, and their connection: STUN, TURN and ICE; and what a router of one host takes: address translation and a WireGuard tunnel.
+//! The protocols of a station in a network: ARP, DHCP, IPv6, DNS, connection racing, TCP's settings, TLS, WebSocket, SNTP and ICMP; a document fetched over HTTPS; a request with a secret; a call's media packets: RTP, RTCP and SRTP, and their connection: STUN, TURN and ICE; and what a router of one host takes: address translation and a WireGuard tunnel.
 
 pub mod arp;
+pub mod call;
 pub mod dhcp;
 pub mod dns;
 pub(crate) mod ethernet;

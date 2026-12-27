@@ -9,6 +9,7 @@ pub(super) mod clock;
 pub(super) mod console;
 pub(super) mod cost;
 pub(super) mod debug;
+pub(super) mod desk;
 pub(super) mod finder;
 mod home;
 pub(super) mod house;
@@ -54,13 +55,14 @@ use alloc::string::String;
 use bar::BarWords;
 use typing::KeyboardId;
 
-pub(super) const ICONS: [&[&str]; 14] = [
+pub(super) const ICONS: [&[&str]; 15] = [
     &cost::ICONS,
     &power::ICONS,
     &memos::ICONS,
     &networks::ICONS,
     &keying::ICONS,
     &house::ICONS,
+    &desk::ICONS,
     &signal::ICONS,
     &calls::ICONS,
     &BELL_ICONS,
@@ -119,6 +121,11 @@ pub(super) enum Screen {
     House,
     // The keys a card's value or Home Assistant's address is typed on.
     HouseKeys,
+    // werkbank: its projects or what stands in one, the page of a thread or a proposal, the PIN that approves one, and the voice key.
+    Desk,
+    DeskPage,
+    DeskPin,
+    DeskKey,
     Key,
     Safe,
 }
@@ -131,6 +138,8 @@ impl Screen {
             Screen::Rundown => Screen::Rundowns,
             Screen::Spelling => Screen::Spellings,
             Screen::HouseKeys => Screen::House,
+            Screen::DeskPage | Screen::DeskKey => Screen::Desk,
+            Screen::DeskPin => Screen::DeskPage,
             Screen::Spending => Screen::Cost,
             Screen::Share => Screen::Spending,
             Screen::Reader => Screen::Memo,
@@ -149,6 +158,7 @@ impl Screen {
             Screen::Pin => Some(KeyboardId::Pin),
             Screen::Spelling => Some(KeyboardId::Spelling),
             Screen::HouseKeys => Some(KeyboardId::House),
+            Screen::DeskPin | Screen::DeskKey => Some(KeyboardId::DeskKeys),
             Screen::CallSearch => Some(KeyboardId::CallSearch),
             _ => None,
         }

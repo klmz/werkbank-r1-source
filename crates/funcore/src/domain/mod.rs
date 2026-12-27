@@ -13,6 +13,7 @@ pub mod chat;
 pub mod clock;
 pub mod console;
 pub mod cost;
+pub mod desk;
 pub mod device;
 pub mod dialogue;
 pub mod flash;
