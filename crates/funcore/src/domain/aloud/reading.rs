@@ -269,7 +269,7 @@ impl Reading {
     }
 
     /// True while a passage is on its way.
-    pub(crate) fn is_in_flight(&self) -> bool {
+    fn is_in_flight(&self) -> bool {
         self.in_flight.is_some()
     }
 

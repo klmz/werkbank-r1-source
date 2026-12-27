@@ -33,7 +33,7 @@ pub fn session_start() -> String {
 }
 
 /// True for the message that says the session stands.
-pub(crate) fn is_ready(message: &str) -> bool {
+pub(super) fn is_ready(message: &str) -> bool {
     value_at(message, &["setupComplete"]).is_some()
 }
 

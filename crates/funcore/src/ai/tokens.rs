@@ -40,10 +40,10 @@ struct Rates {
 pub struct Usage {
     pub input: u64,
     pub cache_reads: u64,
-    pub(crate) cache_writes: u64,
-    pub(crate) cache_writes_1h: u64,
+    pub(super) cache_writes: u64,
+    pub(super) cache_writes_1h: u64,
     pub(super) output: u64,
-    pub(crate) searches: u64,
+    pub(super) searches: u64,
     pub model: Model,
 }
 
@@ -114,7 +114,7 @@ impl Usage {
     }
 
     /// The log text of the usage and its cost.
-    pub(crate) fn to_log_line(self) -> String {
+    pub(super) fn to_log_line(self) -> String {
         format!(
             "{} tokens in, {} of them read from the cache and {} written into it, {} out, {} millionths of a dollar by {}",
             self.input,

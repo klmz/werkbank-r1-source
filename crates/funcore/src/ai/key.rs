@@ -306,12 +306,12 @@ pub fn parse_key(text: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
 
-    pub(super) const CLAUDE_KEY: &str = "sk-ant-api03-Fake0Key_-9";
-    pub(super) const GEMINI_KEY: &str = "AIzaFake0Key_-9";
-    pub(super) const BOTH: Kept = Kept([true; Service::ALL.len()]);
+    const CLAUDE_KEY: &str = "sk-ant-api03-Fake0Key_-9";
+    const GEMINI_KEY: &str = "AIzaFake0Key_-9";
+    const BOTH: Kept = Kept([true; Service::ALL.len()]);
 
     #[test]
     fn key_format() {
