@@ -28,7 +28,8 @@ const SCAN_ICON: &str = icon!("qr_code_scanner");
 const DONE_ICON: &str = icon!("check_circle");
 const KEY_ICON: &str = icon!("key");
 const FORGET_ICON: &str = icon!("delete");
-pub(super) const ICONS: [&str; 4] = [SCAN_ICON, DONE_ICON, KEY_ICON, FORGET_ICON];
+const SKIP_ICON: &str = icon!("arrow_forward");
+pub(super) const ICONS: [&str; 5] = [SCAN_ICON, DONE_ICON, KEY_ICON, FORGET_ICON, SKIP_ICON];
 const NAME: &str = "OPENAI KEY";
 const SET_KEY: &str = "SET OPENAI API KEY";
 const NONE_YET: &str = "NONE YET";
@@ -42,6 +43,8 @@ const SCAN_CODE: &str = "SCAN QR CODE";
 // The window's lines while it asks: the scan's, then the one that opens the networks or forgets the config.
 const SCAN_LINE: usize = 0;
 const OTHER_LINE: usize = 1;
+// The line that goes on without a key, while none is kept.
+const SKIP_LINE: usize = 2;
 
 const fn check_word(result: CheckResult) -> &'static str {
     match result {
@@ -83,6 +86,8 @@ pub(crate) struct Keying {
     check: u32,
     failure: Option<&'static str>,
     last_scan: Option<Vec<u8>>,
+    // The owner goes on without a key until the next start, or until a key kept meanwhile is refused.
+    is_skipped: bool,
     // What the window asks of the router, until the main loop takes it.
     order: Option<Order>,
 }
@@ -97,6 +102,7 @@ impl Keying {
             check: 0,
             failure: None,
             last_scan: None,
+            is_skipped: false,
             order: None,
         }
     }
@@ -159,6 +165,7 @@ impl Ui {
         if !is_keyed {
             return self.keep_asking();
         }
+        self.keying.is_skipped = false;
         if self.does_window_ask(Scan::Key) && !matches!(self.keying.step, Step::Done | Step::Checking(_)) {
             self.finish_key();
             return true;
@@ -192,7 +199,7 @@ impl Ui {
     }
 
     fn may_key_be_left(&self) -> bool {
-        self.is_keyed != Some(false)
+        self.is_keyed != Some(false) || self.keying.is_skipped
     }
 
     // True while the key's window is open and may not be left; the tunnel's may always.
@@ -241,6 +248,9 @@ impl Ui {
             (Scan::Key, _, OTHER_LINE) => {
                 let known = self.networks.first_known();
                 Some(Item::lead("WIFI", if known.is_empty() { NONE_KNOWN } else { known }).with_icon(WIFI_ICON))
+            }
+            (Scan::Key, _, SKIP_LINE) if !self.may_key_be_left() => {
+                Some(Item::new("GO ON WITHOUT", "NO ROBOT, NO SPEECH").with_icon(SKIP_ICON))
             }
             (Scan::Tunnel, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, "OF A WIREGUARD CONFIG").with_icon(SCAN_ICON)),
             (Scan::Tunnel, _, OTHER_LINE) if self.has_tunnel == Some(true) => {
@@ -312,6 +322,10 @@ impl Ui {
         self.keying.failure = None;
         match (&self.keying.step, self.keying.subject) {
             (Step::Asking, _) if self.keying.grid.selection == SCAN_LINE => self.scan_key(),
+            (Step::Asking, Scan::Key) if self.keying.grid.selection == SKIP_LINE => {
+                self.keying.is_skipped = true;
+                self.close_key();
+            }
             (Step::Asking, Scan::Key) => return self.run_action(Use::Open(Destination::Wifi), now_ns),
             (Step::Asking, Scan::Tunnel) => self.keying.order = Some(Order::Forget),
             (Step::Scanning, _) => self.ask_key(),

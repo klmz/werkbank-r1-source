@@ -87,9 +87,8 @@ All three must say `OK`. Then:
 ## 6. Set up the R1
 
 1. Choose a passphrase of 6 to 12 characters and type it again. The R1 asks for it at every start. **Nothing recovers a lost one**; you would have to erase the R1.
-2. If it asks for an OpenAI key, choose your Wi-Fi from that window and leave the key.
-3. Join your Wi-Fi under **SETTINGS > WIFI**.
-4. Charge it to full once. Until then the battery shows no level.
+2. A window asks for an OpenAI key. Choose **WIFI** there and join your network, swipe in from the left to come back, then choose **GO ON WITHOUT**. The R1 asks again at every start until it has a key.
+3. Charge it to full once. Until then the battery shows no level.
 
 The wheel scrolls, the side button opens. Swipe in from the left to go back, down from the top to go home.
 
@@ -112,6 +111,7 @@ It answers `pong`. On the R1, **SETTINGS > AUTO UPDATE** should say `UP TO DATE`
 
 ## When something goes wrong
 
+- **The OPENAI KEY window has only two lines and does not let you out.** That build is older than the line GO ON WITHOUT. Hand it a stand-in over the cable: `./r1 sh key sk-none`. It is dropped again once something asks OpenAI, so switch the daily news off: **SETTINGS > FEATURES > NEWS > EDITION**.
 - **Nothing happens after plugging in.** Try another cable first. Then check the accessories setting of step 3, and that the R1 was really off.
 - **`r1` does not see it in time.** Unplug, turn the R1 off, run the command again, and only then plug it in. The R1 listens for about 2.5 seconds.
 - **`the bootloader does not allow this R1 to be unlocked`.** Nothing was changed. The unlock has to be allowed from Rabbit OS while it is online: [Rabbit's guide](https://www.rabbit.tech/support/article/unlock-bootloader-rabbit-r1).
