@@ -75,7 +75,7 @@ shasum -a 256 -c SHA256SUMS
 
 All three must say `OK`. Then:
 
-1. Turn the R1 **off** and unplug it.
+1. Unplug the R1, then turn it **off**: in Rabbit OS, its setup screen included, press the side button **8 times quickly**.
 2. Run this, and wait until it says `waiting for the R1`:
    ```sh
    ./r1 flash boot.img --overlay dtbo.img
