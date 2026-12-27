@@ -1,0 +1,56 @@
+# Builds the firmware from a clean checkout, as scripts/setupcodebase.sh does on a computer.
+name: firmware
+
+on:
+  push:
+    branches: [werkbank]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      # The kernel's trees, LLVM and Rabbit's firmware need more room than the runner has free.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          # The build's number and time come from the whole history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex gawk libssl-dev unzip zstd
+
+      - name: Build
+        run: scripts/setupcodebase.sh
+
+      - name: Checksums
+        run: |
+          cd out
+          sha256sum boot.img dtbo.img | tee SHA256SUMS
+          ls -l
+          df -h /
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.sha }}
+          path: |
+            out/boot.img
+            out/dtbo.img
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
