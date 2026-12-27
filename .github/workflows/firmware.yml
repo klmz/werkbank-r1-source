@@ -40,8 +40,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # r1metal's own test fails where the disk lists a half-written log behind the log it is of, as the runners' does.
-      - run: cargo test --workspace -- --skip scrub_folders_and_archives
+      # Two of r1metal's own tests depend on the computer they run on: the order its disk lists files in, and how the disk is attached, which differs among the runners.
+      - run: cargo test --workspace -- --skip scrub_folders_and_archives --skip links_of_block_devices
       - if: always()
         run: cargo clippy --workspace --all-targets -- -D warnings
       - if: always()
