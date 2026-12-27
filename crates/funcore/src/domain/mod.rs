@@ -17,6 +17,7 @@ pub mod device;
 pub mod dialogue;
 pub mod flash;
 pub mod gallery;
+pub mod house;
 pub mod hue;
 pub mod keeper;
 pub mod magic;

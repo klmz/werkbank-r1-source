@@ -11,6 +11,7 @@ pub(super) mod cost;
 pub(super) mod debug;
 pub(super) mod finder;
 mod home;
+pub(super) mod house;
 pub(super) mod input;
 pub(super) mod keying;
 pub(super) mod levels;
@@ -53,12 +54,13 @@ use alloc::string::String;
 use bar::BarWords;
 use typing::KeyboardId;
 
-pub(super) const ICONS: [&[&str]; 13] = [
+pub(super) const ICONS: [&[&str]; 14] = [
     &cost::ICONS,
     &power::ICONS,
     &memos::ICONS,
     &networks::ICONS,
     &keying::ICONS,
+    &house::ICONS,
     &signal::ICONS,
     &calls::ICONS,
     &BELL_ICONS,
@@ -114,6 +116,9 @@ pub(super) enum Screen {
     Spellings,
     // The keys a new spelling is typed on.
     Spelling,
+    House,
+    // The keys a card's value or Home Assistant's address is typed on.
+    HouseKeys,
     Key,
     Safe,
 }
@@ -125,6 +130,7 @@ impl Screen {
             Screen::BellEntry => Screen::Bell,
             Screen::Rundown => Screen::Rundowns,
             Screen::Spelling => Screen::Spellings,
+            Screen::HouseKeys => Screen::House,
             Screen::Spending => Screen::Cost,
             Screen::Share => Screen::Spending,
             Screen::Reader => Screen::Memo,
@@ -142,6 +148,7 @@ impl Screen {
             Screen::Keyboard => Some(KeyboardId::Password),
             Screen::Pin => Some(KeyboardId::Pin),
             Screen::Spelling => Some(KeyboardId::Spelling),
+            Screen::HouseKeys => Some(KeyboardId::House),
             Screen::CallSearch => Some(KeyboardId::CallSearch),
             _ => None,
         }

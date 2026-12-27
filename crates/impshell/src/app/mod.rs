@@ -18,6 +18,7 @@ use crate::display::backlight;
 use crate::display::fb::Framebuffer;
 use crate::display::recorder::Recorder;
 use crate::gallery::Gallery;
+use crate::house::House;
 use crate::input::Inputs;
 use crate::input::tilt::Tilt;
 use crate::magic::Magic;
@@ -83,7 +84,7 @@ macro_rules! sources {
 sources! {
     Console, Uevent, Battery, Storage, Camera, Tilt, Gallery, Settings, Radio, Magic, Cost, Time, Logs, Suspend, Memos,
     Scribe, Talk, Editor, Aloud, Rundown, #[cfg(feature = "debug-shell")] Shell, About, Frames, Chat, Keys,
-    Pokedex, Signal, Drafts, Bell, Cell, Microphone, Web, Setter, Curator, Router, Calls, Update,
+    Pokedex, Signal, Drafts, Bell, Cell, Microphone, Web, Setter, Curator, Router, Calls, Update, House, HouseAlarm,
 }
 
 fn mark_slot(cmdline: &str) -> bool {
@@ -159,6 +160,7 @@ struct Parts {
     drafts: Drafts,
     calls: Calls,
     updater: Updater,
+    house: House,
     cost: Cost,
     about: About,
     timing: Arc<Timing>,
@@ -189,6 +191,7 @@ impl Parts {
             self.drafts.is_off(),
             self.calls.is_off(),
             self.updater.is_off(),
+            self.house.is_off(),
             self.editor.is_off(),
             sound::is_off(),
         ])
@@ -220,6 +223,8 @@ struct App {
     _notice_sound: Option<sound::SoundStream>,
     bell: Alarm,
     bell_at: Latch<Option<u64>>,
+    house_alarm: Alarm,
+    house_at: Latch<Option<u64>>,
     is_ringing: Latch<bool>,
     _ring_sound: Option<sound::SoundStream>,
     logging: Latch<Logging>,

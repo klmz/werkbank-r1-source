@@ -134,6 +134,7 @@ impl App {
         self.steer_recording();
         self.steer_voices();
         self.steer_gatherings();
+        self.steer_house();
         self.steer_router();
         self.steer_radio();
         self.steer_tilt();
@@ -306,6 +307,20 @@ impl App {
         self.parts.updater.want(self.ui.is_update_wanted());
     }
 
+    fn steer_house(&mut self) {
+        self.parts.house.want(self.ui.is_awake(), self.ui.house_entities());
+        for order in self.ui.take_house_orders() {
+            self.parts.house.ask(order);
+        }
+        if let Some(at) = self.house_at.change(self.parts.house.next_alarm_s()) {
+            match self.house_alarm.arm(at) {
+                Ok(true) => {}
+                Ok(false) => self.house_at.forget(),
+                Err(e) => log!("house: the alarm: {e}"),
+            }
+        }
+    }
+
     fn steer_router(&mut self) {
         let settings = self.ui.settings();
         self.parts.router.want(settings.lends_modem(self.parts.modem.is_usable()), settings.uses_tunnel);
@@ -328,12 +343,14 @@ impl App {
             signal: !parts.signal.is_off(),
             router: parts.router.is_routing(),
             update: !parts.updater.is_off(),
+            house: !parts.house.is_off(),
         };
         if let Some(grant) = parts.radio.set_resting(debts.is_resting(self.ui.is_awake())) {
             for grantee in debts.to_grantees() {
                 match grantee {
                     app::Grantee::Editor => parts.editor.grant_radio(&grant),
                     app::Grantee::Signal => parts.signal.grant_radio(&grant),
+                    app::Grantee::House => parts.house.grant_radio(&grant),
                 }
             }
         }

@@ -122,6 +122,7 @@ const SHELL_LAYERS: [&[&str]; 17] = [
         "chat",
         "cost",
         "gallery",
+        "house",
         "magic",
         "memos",
         "news",

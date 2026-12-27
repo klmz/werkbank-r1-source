@@ -68,6 +68,8 @@ impl Ui {
             Screen::Rundown => Scene::Rundown,
             Screen::Spellings => Scene::Spellings,
             Screen::Spelling => Scene::Spelling,
+            Screen::House => Scene::House,
+            Screen::HouseKeys => Scene::HouseKeys,
             Screen::Key => self.keying.scene(),
             Screen::Safe => Scene::Safe(self.safe.scene_step()),
         }
@@ -152,6 +154,8 @@ impl Ui {
             Screen::Rundown => self.view_rundown(),
             Screen::Spellings => self.view_spellings(),
             Screen::Spelling => self.view_spelling(),
+            Screen::House => self.view_house(),
+            Screen::HouseKeys => self.view_house_keys(),
             Screen::Key => self.view_key(),
             Screen::Safe => self.view_safe(),
         }

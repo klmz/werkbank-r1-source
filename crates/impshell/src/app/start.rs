@@ -13,6 +13,7 @@ use crate::cost::Cost;
 use crate::display::fb::Framebuffer;
 use crate::display::recorder::Recorder;
 use crate::gallery::Gallery;
+use crate::house::House;
 use crate::input::Inputs;
 use crate::magic::Magic;
 use crate::memos::Memos;
@@ -46,7 +47,7 @@ use r1_funcore::domain::app::cycle::Cycle;
 use r1_funcore::domain::app::light::Light;
 use r1_funcore::domain::app::{self, Boost};
 use r1_funcore::domain::camera::CallPicture;
-use r1_funcore::domain::{device, hue, magic, news, place, router, uses};
+use r1_funcore::domain::{device, house, hue, magic, news, place, router, uses};
 use r1_funcore::gfx::panel::to_shape;
 use r1_funcore::gfx::refresh::REFRESH_NS;
 use r1_funcore::hw::power::alarm::Reason;
@@ -151,6 +152,10 @@ impl App {
         let drafts = require(&mut epoll, Epoll::add, Source::Drafts, Drafts::start(account.clone()), Drafts::fd);
         let calls = require(&mut epoll, Epoll::add, Source::Calls, Calls::start(online.clone(), format), Calls::fd);
         let updater = require(&mut epoll, Epoll::add, Source::Update, Updater::start(online.clone()), Updater::fd);
+        let house = House::start(storage.within(&[house::DIRECTORY]), online.clone());
+        let house = require(&mut epoll, Epoll::add, Source::House, house, House::fd);
+        let house_alarm = Alarm::new(Reason::HouseCards);
+        let house_alarm = require(&mut epoll, Epoll::add_wakeup, Source::HouseAlarm, house_alarm, Alarm::fd);
         let cost_account = account.clone();
         let cost = require(&mut epoll, Epoll::add, Source::Cost, Cost::new(move || cost_account.ledger()), Cost::fd);
         let data = storage.within(&[]);
@@ -216,6 +221,7 @@ impl App {
                 drafts,
                 calls,
                 updater,
+                house,
                 cost,
                 about,
                 timing,
@@ -241,6 +247,8 @@ impl App {
             _notice_sound: None,
             bell,
             bell_at: Latch::default(),
+            house_alarm,
+            house_at: Latch::default(),
             is_ringing: Latch::with(false),
             _ring_sound: None,
             logging: Latch::default(),

@@ -18,12 +18,11 @@ use crate::ui::grid::Grid;
 use crate::ui::item::Item;
 use crate::ui::screen::Screen;
 use crate::ui::view::lines::List;
-use crate::ui::words::{JOINING, OFF, cause_word};
+use crate::ui::words::{JOINING, OFF, ON, cause_word};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-const ON: &str = "ON";
 pub(crate) const RUNNING: &str = "RUNNING";
 const UNMEASURED: &str = "NOT MEASURED";
 pub(crate) const PACING_NAME: &str = "PACING TEST";

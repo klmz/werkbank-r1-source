@@ -145,6 +145,15 @@ impl App {
                     self.cycle.note_change(self.ui.set_rundown(status));
                 }
             }
+            Source::House => {
+                let report = self.parts.house.latest();
+                self.cycle.note_change(self.ui.take_house_report(report, now));
+            }
+            Source::HouseAlarm => {
+                self.house_alarm.acknowledge();
+                self.house_at.forget();
+                self.parts.house.take_alarm();
+            }
             Source::Update => {
                 if let Some(status) = self.parts.updater.latest() {
                     self.cycle.note_change(self.ui.set_update(status));

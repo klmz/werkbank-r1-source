@@ -26,7 +26,7 @@ const READ_DEVICE_HEAD: &str = r#"{"type":"function","name":"read_device","descr
 const READ_NOTES: &str = "notes and translations list the user's audio notes and translated conversations, and with day as YYYYMMDD give that day's in full with their summaries";
 const READ_NEWS: &str = "news gives a day's edition of the daily news, the latest with day null";
 const READ_DEVICE: &str = "battery gives the battery's level and what is left of it; alarm gives every alarm, reminder and timer that is set, with its day and time on the device's clock; cost gives what OpenAI's services were paid this month and in all, app by app and month by month; about gives what the device runs and what it is; settings gives every setting by the name change_setting knows it by; sections gives the sections the daily news is made of as the device keeps them, in the lines of their file: rundown NAME on or off for each, language NAME with en, de, fr, es or it where it is not written in English, about NAME with what the user said of it, icon NAME, and feed NAME for each feed it reads, then the feeds that gave no story when they were last read; spellings gives the words and names the speech model writes as they are written in a Signal message the user says, one a line";
-const USE_DEVICE: &str = r#"{"type":"function","name":"use_device","description":"Do on the device what its screens do, for the user who asks it by voice or by keyboard: open a screen (the photo camera to take a picture, the video camera, the pictures and videos, the audio notes, the translations, the news, the sections the daily news is made of, the spellings a Signal message said is written with, the web browser, Signal, Signal's calls while the device is linked to it, the Pokédex where the device has it, wifi, brightness, volume, themes, colors, clock, the alarms, reminders and timers that are set, the cost of OpenAI's services, power and battery, about, what you keep of the user, the days of your conversation, the window that changes the passphrase, the keys the SIM's PIN is typed on, the window that scans the config of the tunnel a computer on the cable goes through, the debug screen once the user has unlocked it), open a menu (the camera's, the microphone's, the settings, the features under them, the settings of one feature: yours, your tools, Signal's, the notes', the news', the web browser's, the bell's, the Pokédex's, or mobile data, or the USB drive), begin an audio note or a translated conversation, set brightness, volume or the device's own sounds (searching, the bell's ring, a notice) to a percent, the theme everything is laid out in by its name (stage, dial, deck, terminal, companion, rail, pads), the colors the theme is drawn in by their letter A to T or the clock's offset from UTC as +HH:MM or -HH:MM, go home, or sleep. value is the percent, the name, the letter or the offset for the six settings, else null. The screen opens when your reply is over: say at most a few words.","strict":true,"parameters":{"type":"object","properties":{"action":{"type":"string","enum":[{ACTIONS}]},"value":{"type":["string","null"]}},"required":["action","value"],"additionalProperties":false}}"#;
+const USE_DEVICE: &str = r#"{"type":"function","name":"use_device","description":"Do on the device what its screens do, for the user who asks it by voice or by keyboard: open a screen (the photo camera to take a picture, the video camera, the pictures and videos, the audio notes, the translations, the news, the sections the daily news is made of, the spellings a Signal message said is written with, the web browser, Signal, Signal's calls while the device is linked to it, the Pokédex where the device has it, wifi, brightness, volume, themes, colors, clock, the alarms, reminders and timers that are set, the cost of OpenAI's services, power and battery, about, what you keep of the user, the days of your conversation, the window that changes the passphrase, the keys the SIM's PIN is typed on, the window that scans the config of the tunnel a computer on the cable goes through, the cards Home Assistant put on the device, the debug screen once the user has unlocked it), open a menu (the camera's, the microphone's, the settings, the features under them, the settings of one feature: yours, your tools, Signal's, the notes', the news', the web browser's, the bell's, the Pokédex's, or mobile data, or the USB drive), begin an audio note or a translated conversation, set brightness, volume or the device's own sounds (searching, the bell's ring, a notice) to a percent, the theme everything is laid out in by its name (stage, dial, deck, terminal, companion, rail, pads), the colors the theme is drawn in by their letter A to T or the clock's offset from UTC as +HH:MM or -HH:MM, go home, or sleep. value is the percent, the name, the letter or the offset for the six settings, else null. The screen opens when your reply is over: say at most a few words.","strict":true,"parameters":{"type":"object","properties":{"action":{"type":"string","enum":[{ACTIONS}]},"value":{"type":["string","null"]}},"required":["action","value"],"additionalProperties":false}}"#;
 const ACTIONS_MARK: &str = "{ACTIONS}";
 const CHANGE_RUNDOWNS: &str = r#"{"type":"function","name":"change_rundowns","description":"Have the sections the daily news is made of changed as the user asks: a new section on a subject of theirs, for which the device has feeds searched and reads them, or one it keeps changed, written in another language (English, German, French, Spanish or Italian), switched on or off, or deleted. request is what the user wants, in full and in plain words: the subject, what to stress, the language, the length, the sources they name. It opens the sections' list with the request once your reply is over, and the device keeps what it comes to there once it has read the feeds; a deletion alone waits for the user's click. Say that it is on its way, never that it is done.","strict":true,"parameters":{"type":"object","properties":{"request":{"type":"string"}},"required":["request"],"additionalProperties":false}}"#;
 const CHANGE_SPELLINGS: &str = r#"{"type":"function","name":"change_spellings","description":"Change the spellings the speech model is given whenever the user says a Signal message: words and names as they are to be written, such as man where it would write Mann, or Jörg. add holds the spellings to keep, remove those to take away, each exactly as it is written, on one line and without < or >. The answer says what changes; the device changes it once your reply is over.","strict":true,"parameters":{"type":"object","properties":{"add":{"type":"array","items":{"type":"string"}},"remove":{"type":"array","items":{"type":"string"}}},"required":["add","remove"],"additionalProperties":false}}"#;
@@ -201,6 +201,8 @@ pub enum Destination {
     SimPin,
     // The window a tunnel's config is scanned in.
     Tunnel,
+    // Home Assistant's cards.
+    House,
     Cost,
     Power,
     About,
@@ -300,7 +302,7 @@ enum Action {
 }
 
 // The actions of use_device, in the order it declares them: every screen and every menu of the tree by a word of its own.
-const ACTIONS: [(&str, Action); 53] = [
+const ACTIONS: [(&str, Action); 54] = [
     ("open_photo_camera", Action::Open(Destination::PhotoCamera)),
     ("open_video_camera", Action::Open(Destination::VideoCamera)),
     ("open_pictures", Action::Open(Destination::Pictures)),
@@ -326,6 +328,7 @@ const ACTIONS: [(&str, Action); 53] = [
     ("open_passphrase", Action::Open(Destination::Passphrase)),
     ("open_sim_pin", Action::Open(Destination::SimPin)),
     ("open_tunnel", Action::Open(Destination::Tunnel)),
+    ("open_home_assistant", Action::Open(Destination::House)),
     ("open_cost", Action::Open(Destination::Cost)),
     ("open_power", Action::Open(Destination::Power)),
     ("open_about", Action::Open(Destination::About)),
@@ -908,6 +911,7 @@ mod tests {
             (act("open_passphrase", None), Some(Act::Open(Destination::Passphrase))),
             (act("open_sim_pin", None), Some(Act::Open(Destination::SimPin))),
             (act("open_tunnel", None), Some(Act::Open(Destination::Tunnel))),
+            (act("open_home_assistant", None), Some(Act::Open(Destination::House))),
             (act("open_debug", None), Some(Act::Open(Destination::Debug))),
             (act("open_settings", None), Some(Act::Enter(Menu::Settings))),
             (act("open_signal_settings", None), Some(Act::Enter(Menu::Signal))),

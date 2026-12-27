@@ -42,6 +42,7 @@ pub(crate) enum List {
     Rundowns,
     Rundown,
     Spellings,
+    House,
     Menu(usize),
     Key,
     Ring,
@@ -50,7 +51,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub(in crate::ui) const SCREENS: [List; 24] = [
+    pub(in crate::ui) const SCREENS: [List; 25] = [
         List::Networks,
         List::Known,
         List::Cost,
@@ -71,6 +72,7 @@ impl List {
         List::Rundowns,
         List::Rundown,
         List::Spellings,
+        List::House,
         List::Key,
         List::Ring,
         List::Incoming,
@@ -98,6 +100,7 @@ impl List {
             Screen::Rundowns => List::Rundowns,
             Screen::Rundown => List::Rundown,
             Screen::Spellings => List::Spellings,
+            Screen::House => List::House,
             Screen::Ring => List::Ring,
             Screen::Incoming => List::Incoming,
             _ => return None,
@@ -159,6 +162,7 @@ impl Ui {
             List::Rundowns => &self.rundowns.list,
             List::Rundown => &self.rundowns.page,
             List::Spellings => &self.spellings.list,
+            List::House => &self.house.list,
             List::Menu(level) => self.tree.levels[level].menu().expect("a menu's lines stand in its grid"),
             List::Key => &self.keying.grid,
             List::Ring => &self.bells.grid,
@@ -189,6 +193,7 @@ impl Ui {
             List::Rundowns => &mut self.rundowns.list,
             List::Rundown => &mut self.rundowns.page,
             List::Spellings => &mut self.spellings.list,
+            List::House => &mut self.house.list,
             List::Menu(level) => self.tree.levels[level].menu_mut().expect("a menu's lines stand in its grid"),
             List::Key => &mut self.keying.grid,
             List::Ring => &mut self.bells.grid,
@@ -219,6 +224,7 @@ impl Ui {
             List::Rundowns => self.rundowns_item(index),
             List::Rundown => self.rundown_item(index),
             List::Spellings => self.spellings_item(index),
+            List::House => self.house_item(index),
             List::Menu(level) => self.menu_item(level, index),
             List::Key => self.key_item(index),
             List::Ring => self.ring_item(index),
@@ -277,6 +283,7 @@ impl Ui {
             | List::Rundowns
             | List::Rundown
             | List::Spellings
+            | List::House
             | List::Key
             | List::Ring
             | List::Incoming

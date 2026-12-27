@@ -258,7 +258,8 @@ impl Ui {
                 | Screen::Keyboard
                 | Screen::Pin
                 | Screen::Spelling
-                | Screen::CallSearch,
+                | Screen::CallSearch
+                | Screen::HouseKeys,
             ) => {}
             Some(Screen::Signal) => self.pick_signal(),
             Some(Screen::Calls) => self.pick_call(),
@@ -296,6 +297,7 @@ impl Ui {
             Some(Screen::Rundowns) => self.pick_rundown(now_ns),
             Some(Screen::Rundown) => self.act_on_rundown(now_ns),
             Some(Screen::Spellings) => self.pick_spelling(now_ns),
+            Some(Screen::House) => self.pick_house(now_ns),
             Some(Screen::Volume) => self.choose_next_channel(),
             Some(Screen::Roll(Kind::Photo) | Screen::Brightness) => self.go_back(now_ns),
             Some(Screen::Reader) => self.reader.room.scroll.speed -= SCROLLING.launch_speed(self.ruler.gap as f32),

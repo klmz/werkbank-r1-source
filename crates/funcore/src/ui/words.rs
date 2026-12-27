@@ -12,6 +12,7 @@ pub(super) const CONNECTING: &str = "CONNECTING";
 pub(super) const STARTING: &str = "STARTING";
 pub(super) const JOINING: &str = "JOINING";
 pub(super) const OFF: &str = "OFF";
+pub(super) const ON: &str = "ON";
 pub(super) const VOICE: &str = "VOICE";
 pub(super) const WAITING: &str = "WAITING";
 pub(super) const WHAT_YOU_SAY: &str = "WHAT YOU SAY";

@@ -30,7 +30,7 @@ pub(super) fn is_rail_level(nodes: &[Node]) -> bool {
     !nodes.iter().any(|node| matches!(node.content, Content::Setting(_) | Content::Note(_)))
 }
 
-// What the pane opens of a line: a screen, but for those that open on a click alone: the viewfinders, which take the panel and power the camera, the passphrase's window, the PIN's keys, the tunnel's window and the debug screen.
+// What the pane opens of a line: a screen, but for those that open on a click alone: the viewfinders, which take the panel and power the camera, the passphrase's window, the PIN's keys, the tunnel's window, Home Assistant's cards, whose lines act on the house, and the debug screen.
 const fn is_followed(action: Use) -> bool {
     match action {
         Use::Open(
@@ -39,6 +39,7 @@ const fn is_followed(action: Use) -> bool {
             | Destination::Passphrase
             | Destination::SimPin
             | Destination::Tunnel
+            | Destination::House
             | Destination::Debug,
         ) => false,
         Use::Chat | Use::Open(_) => true,

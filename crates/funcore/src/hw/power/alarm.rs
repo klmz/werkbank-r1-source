@@ -10,11 +10,14 @@ pub enum Reason {
     Bell,
     // The end of the attach the modem keeps after a stay.
     KeptAttach,
+    // The cards Home Assistant put on the device meanwhile.
+    HouseCards,
 }
 
 impl Reason {
     #[cfg(test)]
-    const ALL: [Reason; 4] = [Reason::DailyNews, Reason::SignalMessages, Reason::Bell, Reason::KeptAttach];
+    const ALL: [Reason; 5] =
+        [Reason::DailyNews, Reason::SignalMessages, Reason::Bell, Reason::KeptAttach, Reason::HouseCards];
 
     /// The use as the log and the page of sleep name it.
     pub const fn name(self) -> &'static str {
@@ -23,6 +26,7 @@ impl Reason {
             Reason::SignalMessages => "Signal's messages",
             Reason::Bell => "the bell's rings",
             Reason::KeptAttach => "the modem's kept attach",
+            Reason::HouseCards => "home assistant's cards",
         }
     }
 }
@@ -38,7 +42,13 @@ mod tests {
     fn reasons_on_page() {
         assert_eq!(
             Reason::ALL.map(Reason::name),
-            ["the daily news", "Signal's messages", "the bell's rings", "the modem's kept attach"],
+            [
+                "the daily news",
+                "Signal's messages",
+                "the bell's rings",
+                "the modem's kept attach",
+                "home assistant's cards"
+            ],
             "a use more is an exception more to a sleep that shuts everything down"
         );
         let page = PAGE.to_ascii_lowercase();

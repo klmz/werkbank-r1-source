@@ -146,6 +146,7 @@ const fn extra(node: Node) -> Node {
 pub(super) const COST_ICON: &str = icon!("paid");
 pub(super) const POWER_ICON: &str = icon!("bolt");
 pub(super) const CLOCK_ICON: &str = icon!("schedule");
+const HOUSE: Node = screen(scene::HOUSE, icon!("home_iot_device"), Destination::House);
 const CAMERA_ICON: &str = icon!("photo_camera");
 const MIC_ICON: &str = icon!("mic");
 const CHAT: Node = leaf(scene::CHAT, ROBOT, Use::Chat);
@@ -275,8 +276,9 @@ const SETTINGS: [Node; 15] = [
 const CAMERA: Node = menu(Menu::Camera, CAMERA_ICON, &[PHOTO, VIDEO, PICTURES, VIDEOS]);
 const MIC: [Node; 2] = [AUDIO_NOTE, TRANSLATOR];
 
-pub(in crate::ui) const TREE: [Node; 10] = [
+pub(in crate::ui) const TREE: [Node; 11] = [
     CHAT,
+    HOUSE,
     SIGNAL,
     CALLS,
     CAMERA,
@@ -709,6 +711,7 @@ impl Ui {
             Destination::Passphrase => self.change_passphrase(),
             Destination::SimPin => self.open_pin(),
             Destination::Tunnel => self.open_tunnel(),
+            Destination::House => self.open_house(),
             Destination::Cost => self.open_cost(),
             Destination::Power => self.open_power(),
             Destination::About => self.open_about(),
@@ -831,6 +834,10 @@ impl Ui {
                 self.screen = parent;
                 self.lay_calls();
             }
+            Some(Screen::House) => {
+                self.screen = parent;
+                self.lay_house();
+            }
             Some(_) => self.screen = parent,
             None if self.return_to_key() => {}
             None if self.screen.is_some() => self.return_to_menu(now_ns),
@@ -897,6 +904,7 @@ impl Ui {
             },
             Destination::SimPin => self.write_pin_word(text),
             Destination::Tunnel => text.push_str(self.tunnel_word()),
+            Destination::House => self.write_house_word(text),
             Destination::Power => {
                 if let Some((level, _)) = self.charge.reading {
                     let _ = write!(text, "{level}%");

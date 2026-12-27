@@ -28,6 +28,7 @@ pub(crate) const KEEP_PIN: &str = "KEEP PIN";
 pub(crate) const USB_MODEM: &str = "USB MODEM";
 pub(crate) const VPN: &str = "VPN";
 pub(crate) const TUNNEL: &str = "TUNNEL";
+pub(crate) const HOUSE: &str = "HOUSE";
 pub(crate) const BRIGHTNESS: &str = "BRIGHTNESS";
 pub(crate) const VOLUME: &str = "VOLUME";
 pub(crate) const THEMES: &str = "THEMES";
@@ -85,11 +86,12 @@ pub(crate) const CHECKING: &str = "CHECKING";
 pub(crate) const KEEPING: &str = "KEEPING";
 pub(crate) const OPEN: &str = "OPEN";
 
-/// What the window that scans a code takes by it: the key to OpenAI's services, or a tunnel's config.
+/// What the window that scans a code takes by it: the key to OpenAI's services, a tunnel's config, or the connection to Home Assistant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scan {
     Key,
     Tunnel,
+    House,
 }
 
 impl Scan {
@@ -98,6 +100,7 @@ impl Scan {
         let tag = match self {
             Scan::Key => "key",
             Scan::Tunnel => "router",
+            Scan::House => "house",
         };
         format!("{tag}: the window's viewfinder read a code of {bytes} bytes")
     }
@@ -197,6 +200,10 @@ pub enum Scene {
     Spelling,
     Key(KeyStep),
     Tunnel(KeyStep),
+    HouseCode(KeyStep),
+    House,
+    // The keys a card's value or the address is typed on.
+    HouseKeys,
     Safe(SafeStep),
 }
 
@@ -276,6 +283,9 @@ impl Scene {
             Scene::Spelling => ("KEYBOARD", "SPELLING"),
             Scene::Key(step) => ("KEY", step.to_word()),
             Scene::Tunnel(step) => (TUNNEL, step.to_word()),
+            Scene::HouseCode(step) => (HOUSE, step.to_word()),
+            Scene::House => (HOUSE, ""),
+            Scene::HouseKeys => ("KEYBOARD", HOUSE),
             Scene::Safe(step) => ("SAFE", step.to_word()),
         }
     }
@@ -347,6 +357,9 @@ mod tests {
             (Scene::Rundown, ("SECTIONS", "ENTRY")),
             (Scene::Spellings, ("SPELLINGS", "")),
             (Scene::Spelling, ("KEYBOARD", "SPELLING")),
+            (Scene::House, ("HOUSE", "")),
+            (Scene::HouseKeys, ("KEYBOARD", "HOUSE")),
+            (Scene::HouseCode(KeyStep::Keeping), ("HOUSE", "KEEPING")),
         ];
         for (scene, words) in table {
             assert_eq!(scene.to_words(), words, "{scene:?}");

@@ -71,6 +71,7 @@ pub struct Debts {
     pub signal: bool,
     pub router: bool,
     pub update: bool,
+    pub house: bool,
 }
 
 /// A part that goes on while the device sleeps only behind the radio's lifted rest, which it is granted.
@@ -78,17 +79,19 @@ pub struct Debts {
 pub enum Grantee {
     Editor,
     Signal,
+    House,
 }
 
 impl Debts {
     /// True while the radio rests: the device asleep, and nothing owed.
     pub const fn is_resting(self, is_awake: bool) -> bool {
-        !is_awake && !(self.editor || self.reader || self.chat || self.signal || self.router || self.update)
+        !is_awake
+            && !(self.editor || self.reader || self.chat || self.signal || self.router || self.update || self.house)
     }
 
-    /// The parts the lifted rest is granted to: the editor and Signal where they owe, by the look that lifted it.
+    /// The parts the lifted rest is granted to: the editor, Signal and Home Assistant's where they owe, by the look that lifted it.
     pub fn to_grantees(self) -> impl Iterator<Item = Grantee> {
-        [(self.editor, Grantee::Editor), (self.signal, Grantee::Signal)]
+        [(self.editor, Grantee::Editor), (self.signal, Grantee::Signal), (self.house, Grantee::House)]
             .into_iter()
             .filter_map(|(is_owing, grantee)| is_owing.then_some(grantee))
     }
@@ -123,7 +126,15 @@ mod tests {
     #[test]
     fn quiet_and_radio_rest() {
         assert!(is_quiet(&[true; 13]) && !is_quiet(&[true, false, true]), "one part running");
-        let none = Debts { editor: false, reader: false, chat: false, signal: false, router: false, update: false };
+        let none = Debts {
+            editor: false,
+            reader: false,
+            chat: false,
+            signal: false,
+            router: false,
+            update: false,
+            house: false,
+        };
         assert!(none.is_resting(false) && !none.is_resting(true), "asleep with nothing owed it rests, awake never");
         assert_eq!(none.to_grantees().count(), 0);
         let owing = [
@@ -133,6 +144,7 @@ mod tests {
             Debts { signal: true, ..none },
             Debts { router: true, ..none },
             Debts { update: true, ..none },
+            Debts { house: true, ..none },
         ];
         assert!(owing.iter().all(|debts| !debts.is_resting(false)), "whatever is owed keeps it from its rest");
         assert_eq!(
@@ -143,9 +155,10 @@ mod tests {
                 alloc::vec![],
                 alloc::vec![Grantee::Signal],
                 alloc::vec![],
-                alloc::vec![]
+                alloc::vec![],
+                alloc::vec![Grantee::House]
             ],
-            "the editor and Signal alone go on behind the grant, each where it owes"
+            "the editor, Signal and Home Assistant's alone go on behind the grant, each where it owes"
         );
         let both = Debts { editor: true, signal: true, ..none };
         assert!(both.to_grantees().eq([Grantee::Editor, Grantee::Signal]), "both from one look");

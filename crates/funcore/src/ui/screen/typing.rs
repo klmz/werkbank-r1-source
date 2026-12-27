@@ -15,10 +15,11 @@ pub(crate) enum KeyboardId {
     Web,
     Spelling,
     CallSearch,
+    House,
 }
 
 impl KeyboardId {
-    pub(super) const ALL: [KeyboardId; 9] = [
+    pub(super) const ALL: [KeyboardId; 10] = [
         KeyboardId::Password,
         KeyboardId::Pin,
         KeyboardId::Passphrase,
@@ -28,6 +29,7 @@ impl KeyboardId {
         KeyboardId::Web,
         KeyboardId::Spelling,
         KeyboardId::CallSearch,
+        KeyboardId::House,
     ];
 }
 
@@ -43,6 +45,7 @@ impl Ui {
             KeyboardId::Web => &self.web.keys,
             KeyboardId::Spelling => &self.spellings.keys,
             KeyboardId::CallSearch => &self.calls.keys,
+            KeyboardId::House => &self.house.keys,
         }
     }
 
@@ -57,10 +60,11 @@ impl Ui {
             KeyboardId::Web => &mut self.web.keys,
             KeyboardId::Spelling => &mut self.spellings.keys,
             KeyboardId::CallSearch => &mut self.calls.keys,
+            KeyboardId::House => &mut self.house.keys,
         }
     }
 
-    // The cells of a keyboard's line: a secret's beside the eye, the passphrase's as many as it may have, so that it stands on one, a typed text's across its room, a spelling's and a call search's in the large writing across the room under the bar.
+    // The cells of a keyboard's line: a secret's beside the eye, the passphrase's as many as it may have, so that it stands on one, a typed text's across its room, a spelling's, a call search's and a card's in the large writing across the room under the bar.
     fn line_length(&self, id: KeyboardId) -> usize {
         match id {
             KeyboardId::Password | KeyboardId::Pin => secret_cells(&self.ruler, self.ruler.under_bar().x),
@@ -68,7 +72,7 @@ impl Ui {
             KeyboardId::Chat | KeyboardId::Pokedex | KeyboardId::Signal | KeyboardId::Web => {
                 self.ruler.text_cells().0.0
             }
-            KeyboardId::Spelling | KeyboardId::CallSearch => self.ruler.text_cells().0.1,
+            KeyboardId::Spelling | KeyboardId::CallSearch | KeyboardId::House => self.ruler.text_cells().0.1,
         }
     }
 
@@ -114,6 +118,7 @@ impl Ui {
             KeyboardId::Web => self.send_web(now_ns),
             KeyboardId::Spelling => self.enter_spelling(now_ns),
             KeyboardId::CallSearch => self.enter_call_search(),
+            KeyboardId::House => self.enter_house(now_ns),
         }
     }
 }
