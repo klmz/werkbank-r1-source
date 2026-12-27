@@ -125,7 +125,7 @@ A test of `r1_funcore::fixtures` lists every path of `.r1metal`, the robot's mem
 | `auto_replies N` | replies auto mode gives once switched on: 5, 10, 20, 50, 100 | 20 |
 | `auto_gap N` | seconds between two of auto mode's replies at the least: 10, 30, 60, 120, 300 | 30 |
 | `auto_hourly N` | auto mode's replies an hour at the most: 10, 20, 30, 60 | 30 |
-| `colours WORD L` | one line per theme, palette `A` to `T` | C for every theme |
+| `colours WORD L` | one line per theme, palette `A` to `U` | C for every theme |
 | `limit N\|none` | the most OpenAI's services may cost a month, in dollars: 1, 2, 5, 10, 20, 25, 50, 100, or none ([OpenAI](../app/openai.md#spending-limit)) | 25 |
 | `model USE MODEL EFFORT` | one line per use of the language model, `robot`, `recollection`, `notes` (the summaries of notes and translations; a `translator` line of an earlier firmware is passed over), `news`, `auto`, `web`, `bell` (the reading of a request to the bell), `rundowns` (the reading of a request for the rundowns): its model, `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra` (an earlier firmware's `gpt-6.1-sol` and `gpt-6-astra` read as the latter two), and its effort, `none`, `low`, `medium`, `high`, `xhigh`, `max` ([OpenAI](../app/openai.md#language-models)) | `gpt-6.1-terra high` for every use |
 | `tool WORD on\|off` | one line per tool of the robot's, `web`, `device`, `notes`, `news`, `camera`, `signal`, `hue`, `pictures` ([Chat](../app/chat.md#tools)) | on, `signal` off |

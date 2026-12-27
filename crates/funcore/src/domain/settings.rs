@@ -927,7 +927,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             Settings::parse(
-                "colours stage T\ncolours stage U\ncolours stage c\ncolours stage\ncolours stage AB\ncolours nothing C\n"
+                "colours stage T\ncolours stage V\ncolours stage c\ncolours stage\ncolours stage AB\ncolours nothing C\n"
             )
             .colours,
             [19, 2, 2, 2, 2, 2, 2]

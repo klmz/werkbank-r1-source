@@ -6,7 +6,7 @@ mod state;
 
 pub(crate) use cards::Style;
 pub use cards::{Card, read_cards};
-pub use panel::Press;
+pub(crate) use panel::Press;
 pub(crate) use panel::{Click, Line, Panel, Typing};
 pub use state::{Found, Look, Next, Order, Report, State, Task};
 
@@ -78,7 +78,7 @@ impl Piece {
     }
 
     /// Reads an address the owner typed.
-    pub fn typed(text: &str) -> Option<Piece> {
+    pub(crate) fn typed(text: &str) -> Option<Piece> {
         let word = text.trim();
         (!word.contains(char::is_whitespace)).then_some(())?;
         Some(Piece { address: Some(read_address(word)?), token: None })
@@ -169,7 +169,7 @@ impl Access {
 
 /// What the screens are told of the connection.
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
-pub struct Standing {
+pub(crate) struct Standing {
     pub(crate) address: Option<String>,
     pub(crate) has_token: bool,
 }
@@ -255,12 +255,12 @@ fn quote(text: &str) -> String {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub(super) mod tests {
     use super::*;
 
-    pub(crate) const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl-_x";
+    pub(super) const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl-_x";
 
-    pub(crate) fn access() -> Access {
+    pub(super) fn access() -> Access {
         Access::new(&[7; DEVICE_BYTES]).with(Piece::parse(&format!("https://ha.example.org {TOKEN}")).unwrap())
     }
 

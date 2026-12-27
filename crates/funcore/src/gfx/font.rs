@@ -13,8 +13,8 @@ const QUOTE_SUBSTITUTES: [(char, char); 4] =
     [('\u{201E}', '"'), ('\u{201F}', '"'), ('\u{201A}', '\''), ('\u{201B}', '\'')];
 const LATIN: usize = 1 << u8::BITS;
 
-static SPLEEN_12X24: &[u8] = include_bytes!("../../assets/spleen/spleen-12x24.psfu");
-static SPLEEN_16X32: &[u8] = include_bytes!("../../assets/spleen/spleen-16x32.psfu");
+static SPLINE_12X24: &[u8] = include_bytes!("../../assets/spline/spline-12x24.psfu");
+static SPLINE_16X32: &[u8] = include_bytes!("../../assets/spline/spline-16x32.psfu");
 
 #[derive(Debug, PartialEq, Eq)]
 enum Error {
@@ -152,17 +152,17 @@ impl Font {
     }
 }
 
-pub(crate) fn spleen_12x24() -> Font {
-    Font::from_psf2(SPLEEN_12X24).expect("embedded font is valid")
+pub(crate) fn spline_12x24() -> Font {
+    Font::from_psf2(SPLINE_12X24).expect("embedded font is valid")
 }
 
-pub(crate) fn spleen_16x32() -> Font {
-    Font::from_psf2(SPLEEN_16X32).expect("embedded font is valid")
+pub(crate) fn spline_16x32() -> Font {
+    Font::from_psf2(SPLINE_16X32).expect("embedded font is valid")
 }
 
 /// Every character the embedded faces have a letter of their own for, which the tool that writes Unifont's drawings and the emoji leaves to them.
-pub fn spleen_characters() -> impl Iterator<Item = char> {
-    [spleen_12x24(), spleen_16x32()].into_iter().flat_map(|font| font.map.into_keys())
+pub fn face_characters() -> impl Iterator<Item = char> {
+    [spline_12x24(), spline_16x32()].into_iter().flat_map(|font| font.map.into_keys())
 }
 
 #[cfg(test)]
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn embedded_fonts_cover_ascii_and_german() {
-        for (font, width, height) in [(spleen_12x24(), 12, 24), (spleen_16x32(), 16, 32)] {
+        for (font, width, height) in [(spline_12x24(), 12, 24), (spline_16x32(), 16, 32)] {
             assert_eq!((font.width, font.height), (width, height));
             assert_eq!(font.glyph('A').len(), font.row_bytes * height as usize);
             for character in (' '..='~').chain("äöüÄÖÜß".chars()) {
@@ -184,15 +184,15 @@ mod tests {
 
     #[test]
     fn ink_top_rows() {
-        let (large, small) = (spleen_16x32(), spleen_12x24());
-        assert_eq!(large.ink_top("0123456789:"), 6, "the digits of the clock begin six rows down their cell");
+        let (large, small) = (spline_16x32(), spline_12x24());
+        assert_eq!(large.ink_top("0123456789:"), 5, "the digits of the clock begin five rows down their cell");
         assert_eq!((large.ink_top(" "), large.ink_top("")), (32, 32), "nothing lit, nothing above it");
         assert!(small.ink_top("y") > small.ink_top("d") && small.ink_top(":0") == small.ink_top("0"));
     }
 
     #[test]
     fn text_widths() {
-        let (small, large) = (spleen_12x24(), spleen_16x32());
+        let (small, large) = (spline_12x24(), spline_16x32());
         assert_eq!((small.text_width("ab"), large.text_width("ab"), small.text_width("")), (24, 32, 0));
         assert_eq!(
             small.text_width("a\u{1F600}\u{200B}\u{4E2D}"),
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn latin_table_matches_file() {
-        for font in [spleen_12x24(), spleen_16x32()] {
+        for font in [spline_12x24(), spline_16x32()] {
             for character in (0..=u8::MAX).map(char::from) {
                 let index = font.index(character) as usize;
                 let glyph = &font.glyphs[index * font.glyph_bytes..][..font.glyph_bytes];
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn missing_quote_substituted() {
-        for font in [spleen_12x24(), spleen_16x32()] {
+        for font in [spline_12x24(), spline_16x32()] {
             for (missing, plain) in [('\u{201E}', '"'), ('\u{201F}', '"'), ('\u{201A}', '\''), ('\u{201B}', '\'')] {
                 assert!(!font.has(missing) && font.can_draw(missing), "{missing:?} is none of the file's, and drawn");
                 assert_eq!(font.glyph(missing), font.glyph(plain), "{missing:?} as {plain:?}");

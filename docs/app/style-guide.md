@@ -16,7 +16,7 @@ Rules for every screen. A screen that breaks one is a bug. `examples/shot.rs` re
 
 ## 2. The screen
 
-The panel is 480x640. The CPU draws every pixel in the three colours of one palette on black, laid out by one of seven themes (see 12). Icons are Google's Material Symbols Rounded, plus the older Material Icons Round where Symbols has no match. Text uses Spleen, a monospaced bitmap font: 16x32 for titles, names and values (heading font, `Ruler.heading`), 12x24 for everything else (body font, `Ruler.body`) ([Credits](../credits.md)). A character Spleen lacks is GNU Unifont's, in the colour of the writing around it and grown to its height with strokes as strong as Spleen's, one cell wide or two. An emoji is Noto Emoji's picture in its own colours, the one thing on a screen that is not of the palette beside a photo: two cells wide, 24x24 in the body font and 32x32 in the heading font ([Display](../firmware/display.md#shapes-and-text)). Terminal writes everything in 12x24, as type is one size (`Look.is_one_size`, `Ruler::set_look`); the gaps stay those of the other themes.
+The panel is 480x640. The CPU draws every pixel in the three colours of one palette on black, laid out by one of seven themes (see 12). Icons are Google's Material Symbols Rounded, plus the older Material Icons Round where Symbols has no match. Text uses Spline Sans Mono, werkbank's monospaced face, as a bitmap font: 16x32 for titles, names and values (heading font, `Ruler.heading`), 12x24 for everything else (body font, `Ruler.body`) ([Credits](../credits.md)). A character Spleen lacks is GNU Unifont's, in the colour of the writing around it and grown to its height with strokes as strong as Spleen's, one cell wide or two. An emoji is Noto Emoji's picture in its own colours, the one thing on a screen that is not of the palette beside a photo: two cells wide, 24x24 in the body font and 32x32 in the heading font ([Display](../firmware/display.md#shapes-and-text)). Terminal writes everything in 12x24, as type is one size (`Look.is_one_size`, `Ruler::set_look`); the gaps stay those of the other themes.
 
 ## 3. The bar
 
@@ -32,7 +32,7 @@ Home is where the robot sits large (see 12). In Stage the main stage opens on th
 
 ## 4. Colours
 
-A palette has three colours on black, one per kind of content. `COLORS` offers twenty. Each theme keeps its own palette; the current theme's palette colours every screen and every PDF written while it is set.
+A palette has three colours on black, one per kind of content. `COLORS` offers twenty, and `WERKBANK`, U, which has a background, a dim colour, rules, surfaces and states of its own besides, by the tokens of werkbank's night. Each theme keeps its own palette; the current theme's palette colours every screen and every PDF written while it is set.
 
 | Colour | Used for | Never for |
 |---|---|---|
@@ -70,7 +70,7 @@ A palette has three colours on black, one per kind of content. `COLORS` offers t
 - **Faint step** (`rule`): the interface colour divided by φ² (in C `61572F`), for unlit blocks, rules and the text cursor. Cards are filled with a much weaker interface colour still (`Roles::surface`), as are in Pads a cap that can do nothing now, under a dim legend, and the strokes of the display's figure that are not lit.
 - **Signals**, the same in every palette: green `559A00` (`saved`) for a battery held at its level on a cable; red `FF4300` (`alert`) for what needs attention while it lasts: a battery below one bar with nothing charging it, a recording's mark, an armed stamped icon, the bell while it rings.
 - The selection has no colour of its own: a frame, reverse video in Terminal, the large character over the touched key, or on the clock and volume screens everything else dimmed, in Dial the band, in Pads the cap lit: filled with the interface colour where the others have its dim step.
-- **Single source**: `r1_funcore::gfx::palette`. A `Palette` holds the three colours; `PALETTES` lists the twenty; `STANDARD` is a new device's, C; `PALETTE_NAMES` in `ui/words.rs` names them. `Roles::of` derives `background`, `text`, `text_dim`, `rule`, `glow`, `robot`, `content`, `content_dim`, `mark`, `saved`, `alert` and the cards' `surface`. Screens use their theme's roles; a summary or rundown PDF uses the palette set when it is written.
+- **Single source**: `r1_funcore::gfx::palette`. A `Palette` holds the three colours; `PALETTES` lists the twenty-one; `STANDARD` is a new device's, C; `PALETTE_NAMES` in `ui/words.rs` names them. `Roles::of` derives `background`, `text`, `text_dim`, `rule`, `glow`, `robot`, `content`, `content_dim`, `mark`, `saved`, `alert` and the cards' `surface`. Screens use their theme's roles; a summary or rundown PDF uses the palette set when it is written.
 
 ## 5. Sizes
 
@@ -328,6 +328,7 @@ The robot's numbers are design choices: every rest, weight, pose and time in `ui
 | Button on a screen darkened during a task, or a cable plugged in | Turns the screen on. The press clicks nothing; held 382 ms it talks as a hold on that screen does, on chat, the browser, the Pokédex and a Signal conversation too, recorded from the press on. Touch and the wheel are off with the panel ([Interface](interface.md#light-and-sleep)). |
 | Button while the bell rings | Silences it and does nothing else, nor does its release; the bell's window stays, and a click or a swipe from the left then lets it fall ([Interface](interface.md#the-bell)). |
 | Swipe in from the left edge | Back one step, from anywhere. A click also goes back where the button has nothing else to do (an item shown large, brightness); on the text screen only the swipe does. A finger that came down on the keys is never a swipe. |
+| Swipe up from the bottom edge | Turns the screen off: the device sleeps as the finger lifts, and a press wakes it onto the same screen. Not from the keys of a keyboard, nor in a call. |
 | Swipe down from the top edge | Home: in Stage the main stage on the robot, the current stage's icons dropping off the bottom; in the menu themes home's menu, first line selected. |
 | 1 min without input or activity | Sleep, on any screen; a press wakes the device onto the same screen ([Sleep and clock](../firmware/sleep.md)). |
 

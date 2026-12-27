@@ -81,7 +81,7 @@ pub(super) fn find(characters: &[char]) -> Option<Emoji> {
 mod tests {
     use super::*;
     use crate::base::bytes::le32;
-    use crate::gfx::font::{spleen_12x24, spleen_16x32};
+    use crate::gfx::font::{spline_12x24, spline_16x32};
     use alloc::vec::Vec;
 
     fn keys() -> impl Iterator<Item = Vec<char>> {
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn table_emoji_found() {
-        let (small, large) = (spleen_12x24(), spleen_16x32());
+        let (small, large) = (spline_12x24(), spline_16x32());
         assert_eq!(le32(TABLE, 0), Some(records().len() as u32), "as many records as the file counts");
         assert_eq!(TABLE.len(), COUNT_BYTES + records().len() * RECORD_BYTES, "and nothing behind them");
         let mut before: Option<Vec<char>> = None;

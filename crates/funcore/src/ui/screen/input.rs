@@ -25,6 +25,7 @@ pub(in crate::ui) enum PoseScreen {
 pub(crate) struct Touch {
     top_start: Option<i32>,
     left_start: Option<i32>,
+    foot_start: Option<i32>,
     pub(in crate::ui) is_spent: bool,
     pub(in crate::ui) start: (i32, i32),
     pub(in crate::ui) at: (i32, i32),
@@ -35,11 +36,12 @@ impl Touch {
     pub(in crate::ui) const fn down((x, y): (i32, i32), now_ns: u64, (width, height): (i32, i32)) -> Touch {
         let top_start = if y < height / SWIPE_EDGE_DIVISOR { Some(y) } else { None };
         let left_start = if x < width / SWIPE_EDGE_DIVISOR { Some(x) } else { None };
-        Touch { top_start, left_start, is_spent: false, start: (x, y), at: (x, y), start_ns: now_ns }
+        let foot_start = if y >= height - height / SWIPE_EDGE_DIVISOR { Some(y) } else { None };
+        Touch { top_start, left_start, foot_start, is_spent: false, start: (x, y), at: (x, y), start_ns: now_ns }
     }
 
     pub(in crate::ui) fn is_swiped(&self, size: (i32, i32)) -> bool {
-        self.swipe(size).is_some()
+        matches!(self.swipe(size), Some(Swipe::Home | Swipe::Back))
     }
 
     fn swipe(&self, (width, height): (i32, i32)) -> Option<Swipe> {
@@ -48,6 +50,8 @@ impl Touch {
             Some(Swipe::Home)
         } else if self.left_start.is_some_and(|start| x - start >= width / SWIPE_TRAVEL_DIVISOR) {
             Some(Swipe::Back)
+        } else if self.foot_start.is_some_and(|start| start - y >= height / SWIPE_TRAVEL_DIVISOR) {
+            Some(Swipe::Sleep)
         } else {
             None
         }
@@ -58,6 +62,8 @@ impl Touch {
 enum Swipe {
     Home,
     Back,
+    // Up from the foot, which puts the device to sleep as the finger lifts.
+    Sleep,
 }
 
 pub(in crate::ui) fn tapped(grid: &Grid, touch: &Touch) -> Option<usize> {
@@ -141,7 +147,7 @@ impl Ui {
         let Some(touch) = self.touch.as_mut().filter(|touch| !touch.is_spent) else {
             return false;
         };
-        let Some(swipe) = touch.swipe(size) else {
+        let Some(swipe) = touch.swipe(size).filter(|swipe| *swipe != Swipe::Sleep) else {
             return false;
         };
         touch.is_spent = true;
@@ -154,6 +160,7 @@ impl Ui {
         }
         match swipe {
             _ if is_dropped => {}
+            Swipe::Sleep => {}
             Swipe::Home => self.go_home(now_ns),
             Swipe::Back if self.is_reviewing() => self.finder.review = None,
             Swipe::Back => self.go_back(now_ns),
@@ -203,6 +210,11 @@ impl Ui {
 
     fn lift_finger(&mut self, screen: Option<Screen>, armed: Option<(usize, Stamp)>, now_ns: u64) -> Option<Action> {
         let touch = self.touch.take().filter(|touch| !touch.is_spent)?;
+        let size = (self.ruler.width, self.ruler.height);
+        let is_on_keys = self.on_keys(touch.start.1).is_some();
+        if touch.swipe(size) == Some(Swipe::Sleep) && !is_on_keys && screen != Some(Screen::Call) {
+            return Some(self.fall_asleep(now_ns));
+        }
         let span = (touch.start, touch.at);
         if self.is_on_robot(touch.start) && self.is_on_robot(touch.at) && self.robot_beckon().is_some() {
             self.enter_rail_screen();
@@ -436,5 +448,25 @@ impl Ui {
             (Event::PttUp, _) => self.click(screen, now_ns),
             (Event::Wheel(detents), _) => self.wheel(detents, screen, now_ns),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swipes_by_edge() {
+        let size = (480, 640);
+        let swipe = |from: (i32, i32), to: (i32, i32)| {
+            let mut touch = Touch::down(from, 0, size);
+            touch.at = to;
+            (touch.swipe(size), touch.is_swiped(size))
+        };
+        assert_eq!(swipe((240, 10), (240, 100)), (Some(Swipe::Home), true));
+        assert_eq!(swipe((10, 300), (80, 300)), (Some(Swipe::Back), true));
+        assert_eq!(swipe((240, 630), (240, 540)), (Some(Swipe::Sleep), false), "it acts as the finger lifts");
+        assert_eq!(swipe((240, 630), (240, 600)), (None, false), "too short");
+        assert_eq!(swipe((240, 500), (240, 100)), (None, false), "not from the foot");
     }
 }

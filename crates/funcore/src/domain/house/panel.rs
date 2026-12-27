@@ -49,7 +49,7 @@ pub(crate) enum Line<'a> {
 pub(crate) struct Typing {
     pub(crate) title: String,
     pub(crate) text: String,
-    pub(crate) is_numeric: bool,
+    is_numeric: bool,
     card: String,
     at: usize,
 }

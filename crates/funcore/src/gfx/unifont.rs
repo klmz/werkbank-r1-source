@@ -102,7 +102,7 @@ pub(super) fn find(character: char) -> Option<Drawing> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::font::{spleen_12x24, spleen_16x32};
+    use crate::gfx::font::{spline_12x24, spline_16x32};
 
     fn every(width: u32) -> impl Iterator<Item = (char, Drawing)> {
         records(width).map(move |record| {
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn table_drawings_found() {
-        let (small, large) = (spleen_12x24(), spleen_16x32());
+        let (small, large) = (spline_12x24(), spline_16x32());
         for width in WIDTHS {
             let mut before = None;
             for (character, drawing) in every(width) {

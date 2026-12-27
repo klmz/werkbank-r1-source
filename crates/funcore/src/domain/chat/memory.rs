@@ -4,7 +4,7 @@ use crate::base::text::{to_matched, to_one_line};
 use crate::base::time::Moment;
 use crate::base::time::stamp::parse_iso_day;
 use crate::domain::paper::sheet::{HEAD_END, body};
-use crate::gfx::font::{spleen_12x24, spleen_16x32};
+use crate::gfx::font::{spline_12x24, spline_16x32};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -188,7 +188,7 @@ fn value_of<'a>(lines: &'a [String], label: &str) -> Option<&'a str> {
 }
 
 fn is_writable(name: &str) -> bool {
-    let (large_font, small_font) = (spleen_16x32(), spleen_12x24());
+    let (large_font, small_font) = (spline_16x32(), spline_12x24());
     name.chars().all(|character| {
         let is_allowed = character.is_alphanumeric() || NAME_SIGNS.contains(&character);
         let capital = character.to_uppercase().next().unwrap_or(character);

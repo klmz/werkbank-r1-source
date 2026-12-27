@@ -251,7 +251,7 @@ fn main() -> Fallible<()> {
         return Err("usage: glyphs UNIFONT.hex EMOJI-DATA.txt NOTO-EMOJI ASSETS".into());
     };
     let assets = Path::new(assets);
-    let spleen: BTreeSet<u32> = font::spleen_characters().map(u32::from).collect();
+    let spleen: BTreeSet<u32> = font::face_characters().map(u32::from).collect();
     let shown = read_property(&fs::read_to_string(emoji_data)?, "Emoji_Presentation")?;
     let emoji = read_emoji(Path::new(noto))?;
     let mut bare = BTreeSet::new();

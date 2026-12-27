@@ -61,10 +61,7 @@ impl Worker {
     }
 
     fn hold(&self) -> Result<radio::Hold, Fault> {
-        self.online.hold_quietly().map_err(|e| {
-            log!("house: {e}");
-            Fault::Offline
-        })
+        self.online.hold_quietly().map_err(|_| Fault::Offline)
     }
 
     fn look(&self, look: &Look) -> Result<Found, Fault> {
@@ -121,10 +118,11 @@ impl Worker {
             }
             Task::Press(request) => {
                 let result = self.hold().and_then(|hold| self.ask(&request, hold.down())).map(drop);
+                let result = result.inspect_err(|fault| log!("{}", fault.to_line()));
                 self.board.lock().end_press(result);
             }
             Task::Look(look) => {
-                let result = self.look(&look);
+                let result = self.look(&look).inspect_err(|fault| log!("{}", fault.to_line()));
                 self.board.lock().end_look(result, sys::boottime_seconds());
             }
         }

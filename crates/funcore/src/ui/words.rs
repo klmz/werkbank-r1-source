@@ -92,7 +92,7 @@ pub(super) const fn theme_name(theme: Theme) -> &'static str {
 
 pub(super) const PALETTE_NAMES: [&str; palette::PALETTES.len()] = [
     "SAND", "SLATE", "AMBER", "GRAPHITE", "SUNSET", "NIXIE", "CORAL", "ROSE", "ORCHID", "IRIS", "ICE", "ARCTIC",
-    "LAGOON", "AURORA", "PHOSPHOR", "MOSS", "ALLOY", "COBALT", "FERN", "FLARE",
+    "LAGOON", "AURORA", "PHOSPHOR", "MOSS", "ALLOY", "COBALT", "FERN", "FLARE", "WERKBANK",
 ];
 
 pub(super) fn write_palette_name(at: usize, text: &mut String) {

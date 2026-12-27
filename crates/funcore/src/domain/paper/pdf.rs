@@ -270,8 +270,8 @@ fn to_unicode_map(characters: &[char]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::font::spleen_12x24;
-    use crate::gfx::font::spleen_16x32;
+    use crate::gfx::font::spline_12x24;
+    use crate::gfx::font::spline_16x32;
 
     fn count(file: &[u8], pattern: &str) -> usize {
         file.windows(pattern.len()).filter(|window| *window == pattern.as_bytes()).count()
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn character_rectangles() {
-        let font = spleen_12x24();
+        let font = spline_12x24();
         for character in ['A', 'g', '?', '\u{E4}', ' ', '-', '#'] {
             let mut covered = alloc::vec![0u8; 12 * 24];
             for (left, bottom, width, height) in to_rectangles(&font, character) {
@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn file_structure() {
         let mut pdf = Pdf::new(100.0, 200.0, 0.5);
-        let (body, heading) = (pdf.add_face(spleen_12x24()), pdf.add_face(spleen_16x32()));
+        let (body, heading) = (pdf.add_face(spline_12x24()), pdf.add_face(spline_16x32()));
         pdf.fill_rect(Color(0xFF_0000), (0.0, 0.0, 1.0, 1.0));
         pdf.add_text(body, Color(0), (0.0, 0.0), "before a page");
         assert_eq!(pdf.pages.len(), 0, "nothing is drawn before a page is begun");
@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn face_letterings() {
         let mut pdf = Pdf::new(100.0, 200.0, 0.5);
-        let body = pdf.add_face(spleen_12x24());
+        let body = pdf.add_face(spline_12x24());
         let (strong, stressed) =
             (Lettering { is_strong: true, is_stressed: false }, Lettering { is_strong: false, is_stressed: true });
         assert_eq!(
@@ -389,7 +389,7 @@ mod tests {
             text.contains("/FontMatrix [0.041667 0 0.006944 0.041667 -0.083333 0]"),
             "its stressed lettering leans by a sixth about the middle of its height"
         );
-        let dash = to_rectangles(&spleen_12x24(), '-');
+        let dash = to_rectangles(&spline_12x24(), '-');
         let (left, bottom, width, height) = dash[0];
         assert!(
             text.contains(&format!("{left} {bottom} {width} {height} re"))
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn cells_as_the_screen_counts() {
         let mut pdf = Pdf::new(100.0, 200.0, 0.5);
-        let body = pdf.add_face(spleen_12x24());
+        let body = pdf.add_face(spline_12x24());
         pdf.add_page();
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
         pdf.add_text(body, Color(0), (0.0, 0.0), &format!("a\u{4E2D}\u{200B}b{family}c"));
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn one_byte_codes() {
-        let mut face = Face::new(spleen_12x24(), 0, Lettering::default());
+        let mut face = Face::new(spline_12x24(), 0, Lettering::default());
         assert_eq!((face.code('A'), face.code('\u{1F407}'), face.code('?'), face.code('A')), (0x21, 0x20, 0x20, 0x21));
         assert_eq!(
             (face.code('\u{201E}'), face.code('\u{201C}')),

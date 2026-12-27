@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn strong_and_stressed_lettering() {
         const WIDTH: usize = 64;
-        let font = font::spleen_12x24();
+        let font = font::spline_12x24();
         let lettered = |is_strong: bool, is_stressed: bool| {
             let mut memory = vec![0u32; WIDTH * 24];
             let mut surface = Surface::new(&mut memory, WIDTH as u32, 24, WIDTH, RGBX).unwrap();
@@ -279,7 +279,7 @@ mod tests {
             (-30, 9, Rect::new(-50, -50, 500, 500)),
             (12, -40, Rect::new(0, 0, 200, 40)),
         ];
-        for font in [font::spleen_12x24(), font::spleen_16x32()] {
+        for font in [font::spline_12x24(), font::spline_16x32()] {
             let is_letter = |character: &char| {
                 font.has(*character)
                     && glyph::glyphs([*character].into_iter()).next().map(|read| read.0) == Some(Glyph::Letter)
@@ -317,7 +317,7 @@ mod tests {
         let Some((Glyph::Drawing(sign), _, _)) = glyph::glyphs("\u{4E2D}".chars()).next() else {
             panic!("a character Spleen lacks is Unifont's drawing")
         };
-        for (font, scale) in [(font::spleen_12x24(), 1), (font::spleen_16x32(), 1), (font::spleen_12x24(), 2)] {
+        for (font, scale) in [(font::spline_12x24(), 1), (font::spline_16x32(), 1), (font::spline_12x24(), 2)] {
             let (cell, height) = (font.width as i32 * scale, font.height as i32 * scale);
             let (width, grown) = (3 * cell, sign.grown(font.height as usize));
             let (mut memory, mut alone) = (vec![0u32; (width * height) as usize], vec![0u32; (cell * height) as usize]);
@@ -351,7 +351,7 @@ mod tests {
         let Some((Glyph::Emoji(face), _, _)) = glyph::glyphs("\u{1F600}".chars()).next() else {
             panic!("a face is an emoji")
         };
-        for (font, scale) in [(font::spleen_12x24(), 1), (font::spleen_16x32(), 1), (font::spleen_16x32(), 2)] {
+        for (font, scale) in [(font::spline_12x24(), 1), (font::spline_16x32(), 1), (font::spline_16x32(), 2)] {
             let (side, cell) = (font.height as usize, font.width as i32 * scale);
             let (width, height) = (3 * cell as usize, side * scale as usize);
             let mut memory = vec![0u32; width * height];
@@ -367,7 +367,7 @@ mod tests {
                 );
             }
         }
-        let font = font::spleen_12x24();
+        let font = font::spline_12x24();
         let mut memory = vec![0u32; 24 * 24];
         let mut part = Surface::new(&mut memory, 24, 24, 24, RGBX).unwrap();
         part.text(Rect::new(5, 7, 9, 11), &font, (0, 0), "\u{1F600}", WHITE, 1, Lettering::default());
@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn cut_text_as_whole() {
         let text = "a\u{1F600}b\u{4E2D}c\u{1F600}\u{5D0}";
-        for (font, scale) in [(font::spleen_12x24(), 1), (font::spleen_16x32(), 1), (font::spleen_12x24(), 2)] {
+        for (font, scale) in [(font::spline_12x24(), 1), (font::spline_16x32(), 1), (font::spline_12x24(), 2)] {
             let cell = font.width as i32 * scale;
             let (width, height) = (24 * cell, font.height as i32 * scale);
             let within = Rect::new(3 * cell, 0, 2 * cell + 5, height);
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn scaled_text_lights_squares() {
-        let font = font::spleen_12x24();
+        let font = font::spline_12x24();
         let (mut small, mut large) = (vec![0u32; 24 * 24], vec![0u32; 72 * 72]);
         let plain = Lettering::default();
         let mut once = Surface::new(&mut small, 24, 24, 24, RGBX).unwrap();

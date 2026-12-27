@@ -5,7 +5,7 @@ use super::rows::{self, Kind, Row};
 use super::sheet::Subject;
 use crate::base::math::round;
 use crate::base::time::Moment;
-use crate::gfx::font::{spleen_12x24, spleen_16x32};
+use crate::gfx::font::{spline_12x24, spline_16x32};
 use crate::gfx::glyph;
 use crate::gfx::icon::{Icon, Point, ROBOT};
 use crate::gfx::measures;
@@ -70,7 +70,7 @@ pub fn to_pages(subject: Subject<'_>, text: &str, created: Option<(u64, i16)>, r
 
 /// A document of Markdown as a PDF file; `created` is local time and minutes ahead of UTC.
 pub fn to_document(head: Head<'_>, text: &str, created: Option<(u64, i16)>, roles: &Roles) -> Vec<u8> {
-    let (heading, small_font) = (spleen_16x32(), spleen_12x24());
+    let (heading, small_font) = (spline_16x32(), spline_12x24());
     let (band, gap) = measures::measure(&heading, &small_font);
     let bar = measures::bar(band, gap);
     let (cell, line) = (small_font.width as i32, small_font.height as i32);
@@ -180,7 +180,7 @@ mod tests {
             text.lines().filter(|line| line.starts_with("BT ")).skip_while(|line| !line.contains("<20202020> Tj"));
         let mut set_at = || runs.next()?.split(' ').nth(4)?.parse::<f32>().ok();
         let (wide, after) = (set_at(), set_at());
-        let cell = spleen_12x24().width as f32 * POINTS_PER_PIXEL;
+        let cell = spline_12x24().width as f32 * POINTS_PER_PIXEL;
         assert_eq!(
             wide.zip(after).map(|(wide, after)| round((after - wide) / cell)),
             Some(4),

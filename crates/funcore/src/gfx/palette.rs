@@ -20,14 +20,40 @@ pub struct Palette {
     interface: Color,
     content: Color,
     mark: Color,
+    tones: Tones,
+}
+
+// What a palette draws beside its base colours.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tones {
+    // Its base colours weakened toward black.
+    Weakened,
+    // Colours of its own.
+    Own { background: Color, dim: Color, rule: Color, surface: Color, glow: Color, saved: Color, alert: Color },
 }
 
 const fn palette(interface: u32, content: u32, mark: u32) -> Palette {
-    Palette { interface: Color(interface), content: Color(content), mark: Color(mark) }
+    Palette { interface: Color(interface), content: Color(content), mark: Color(mark), tones: Tones::Weakened }
 }
 
-/// Palettes in menu order, A to T.
-pub const PALETTES: [Palette; 20] = [
+// werkbank's night, by the tokens of its `static/ui.css`: starlight on the sky, class A for what is chosen, class K for the mark.
+const WERKBANK: Palette = Palette {
+    interface: Color(0xEC_E7DD),
+    content: Color(0xEC_E7DD),
+    mark: Color(0xF2_A660),
+    tones: Tones::Own {
+        background: Color(0x0A_0E13),
+        dim: Color(0xA3_AEBB),
+        rule: Color(0x66_788C),
+        surface: Color(0x18_212B),
+        glow: Color(0xBD_D1FF),
+        saved: Color(0xF1_E1B0),
+        alert: Color(0xF4_806C),
+    },
+};
+
+/// Palettes in menu order, A to U.
+pub const PALETTES: [Palette; 21] = [
     palette(0xD4_B997, 0xF2_E8D7, 0xC0_7851),
     palette(0xAF_BFD5, 0xE4_EAF1, 0x6D_9DCE),
     palette(0xFF_E47A, 0xFF_B000, 0xF0_6A00),
@@ -48,6 +74,7 @@ pub const PALETTES: [Palette; 20] = [
     palette(0x5C_9DFF, 0xF4_F4F0, 0xFF_5A1F),
     palette(0x3F_D67E, 0xF2_F5EE, 0xFF_C21F),
     palette(0xFF_6A2B, 0xFF_F1E8, 0x5C_B0FF),
+    WERKBANK,
 ];
 /// The default palette: C.
 pub const STANDARD: usize = 2;
@@ -87,12 +114,14 @@ pub struct Roles {
     pub(crate) mark: Color,
     pub(crate) saved: Color,
     pub(crate) alert: Color,
+    surface: Color,
+    content_surface: Color,
 }
 
 impl Roles {
     /// The roles of a palette.
     pub const fn of(palette: &Palette) -> Roles {
-        Roles {
+        let weakened = Roles {
             background: GROUND,
             text: palette.interface,
             text_dim: weaken(palette.interface, DIM),
@@ -104,6 +133,23 @@ impl Roles {
             mark: palette.mark,
             saved: SAVED_GREEN,
             alert: ALERT_RED,
+            surface: weaken(palette.interface, SURFACE),
+            content_surface: weaken(palette.content, CONTENT_SURFACE),
+        };
+        match palette.tones {
+            Tones::Weakened => weakened,
+            Tones::Own { background, dim, rule, surface, glow, saved, alert } => Roles {
+                background,
+                text_dim: dim,
+                rule,
+                glow,
+                content_dim: dim,
+                saved,
+                alert,
+                surface,
+                content_surface: surface,
+                ..weakened
+            },
         }
     }
 
@@ -113,11 +159,11 @@ impl Roles {
     }
 
     pub(crate) const fn surface(&self) -> Color {
-        weaken(self.text, SURFACE)
+        self.surface
     }
 
     pub(crate) const fn content_surface(&self) -> Color {
-        weaken(self.content, CONTENT_SURFACE)
+        self.content_surface
     }
 
     pub(crate) const fn swatches(&self) -> [Color; 3] {
@@ -137,10 +183,10 @@ mod tests {
 
     #[test]
     fn palette_letters() {
-        assert_eq!((letter(0), letter(19), letter(99)), ('A', 'T', 'C'));
+        assert_eq!((letter(0), letter(20), letter(99)), ('A', 'U', 'C'));
         assert_eq!(
-            (parse_letter("A"), parse_letter("T"), parse_letter("U"), parse_letter("AB")),
-            (Some(0), Some(19), None, None)
+            (parse_letter("A"), parse_letter("U"), parse_letter("V"), parse_letter("AB")),
+            (Some(0), Some(20), None, None)
         );
         assert_eq!(Roles::at(99), Roles::of(&PALETTES[STANDARD]));
     }

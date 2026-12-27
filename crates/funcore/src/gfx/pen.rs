@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn partial_frames_equal_whole() {
-        let font = crate::gfx::font::spleen_12x24();
+        let font = crate::gfx::font::spline_12x24();
         let mut list = DisplayList::new(WIDTH, HEIGHT, 64);
         on_pages(
             &mut list,
@@ -551,7 +551,7 @@ mod tests {
 
     #[test]
     fn unchanged_frame_keeps_serial() {
-        let font = crate::gfx::font::spleen_12x24();
+        let font = crate::gfx::font::spline_12x24();
         let mut list = DisplayList::new(WIDTH, HEIGHT, 64);
         let shown = whole(|pen| scene(pen, &font, 2));
         let (passes, mut counts) = (Cell::new(0), Vec::new());
@@ -586,7 +586,7 @@ mod tests {
 
     #[test]
     fn lagging_page_catches_up() {
-        let font = crate::gfx::font::spleen_12x24();
+        let font = crate::gfx::font::spline_12x24();
         let mut list = DisplayList::new(WIDTH, HEIGHT, 64);
         let resting = |pen: &mut Pen<'_, '_>, step: i32| scene(pen, &font, step.min(5));
         on_pages(&mut list, 14, 0, resting, |step, page| {
@@ -648,7 +648,7 @@ mod tests {
 
     #[test]
     fn shifted_frame_moves_rows() {
-        let font = crate::gfx::font::spleen_12x24();
+        let font = crate::gfx::font::spline_12x24();
         let format = PixelFormat::XRGB8888;
         let drawn = |shift: i32| {
             let mut page = vec![0u32; WIDTH * HEIGHT];
@@ -712,7 +712,7 @@ mod tests {
     #[test]
     fn still_with_swapped_buffers() {
         let stamp = Stamp::new(&crate::gfx::icon::Icon::from_svg(SQUARE).unwrap(), 10.0, 3);
-        let font = crate::gfx::font::spleen_12x24();
+        let font = crate::gfx::font::spline_12x24();
         let stamped = |pen: &mut Pen<'_, '_>| {
             scene(pen, &font, 2);
             pen.stamp(&stamp, pen.bounds(), 30, 8, Color(0xFF_B000));
@@ -735,7 +735,7 @@ mod tests {
 
     #[test]
     fn resting_outline_keeps_key() {
-        let font = crate::gfx::font::spleen_12x24();
+        let font = crate::gfx::font::spline_12x24();
         let mut list = DisplayList::new(WIDTH, HEIGHT, 64);
         let mut page = vec![0u32; WIDTH * HEIGHT];
         let mut surface = Surface::new(&mut page, WIDTH as u32, HEIGHT as u32, WIDTH, PixelFormat::XRGB8888).unwrap();

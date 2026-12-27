@@ -49,7 +49,7 @@ pub struct Card {
     pub(super) title: Option<String>,
     pub(super) subtitle: Option<String>,
     pub(super) updated_ms: u64,
-    pub(super) priority: i64,
+    priority: i64,
     pub(super) nodes: Vec<Node>,
 }
 

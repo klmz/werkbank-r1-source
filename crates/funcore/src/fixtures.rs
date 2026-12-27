@@ -193,7 +193,7 @@ fn notes_round_trip() {
     assert_eq!(sheet::body(&summary), GIST.trim());
     assert_eq!(sheet::to_summary_file(Subject::Talk(STEM), GIST, Model::Luna), text("notes/talk_summary.md"));
     let file = pages::to_pages(Subject::Note(STEM, 75), GIST, Some((NOW, 120)), &Roles::at(STANDARD));
-    assert!(file == bytes("notes/note_summary.pdf"), "the pages are the old pages");
+    assert!(file == bytes("notes/note_summary.pdf"), "the pages are the kept pages");
 }
 
 #[test]

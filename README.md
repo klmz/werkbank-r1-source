@@ -128,7 +128,7 @@ cargo test -p r1-impshell -- --ignored live_pages_read --nocapture     # fetch t
 cargo test -p r1-impshell -- --ignored service_caches_turns_12_hours --nocapture   # three turns of the conversation with OpenAI over the host's network, the key in OPENAI_API_KEY: none sent ahead, every cache write for 12 hours, read on the same socket and a new one
 cargo run -p r1-funcore --example shot -- debug out/debug.png     # render a screen to a PNG on the host (out/ is git-ignored)
 scripts/fetchicons.sh                                             # download every icon of Material Symbols Rounded and the older Material Icons Round from Google again
-scripts/fetchglyphs.sh                                            # take what Spleen lacks from GNU Unifont and the emoji from Noto Emoji again
+scripts/fetchglyphs.sh                                            # take what the font lacks from GNU Unifont and the emoji from Noto Emoji again
 ```
 
 The first six commands are the gates every change must pass; `scripts/gates.sh` runs all six in turn, a clippy warning failing its gate, and exits non-zero if any gate failed. `r1-impshell` builds only on Linux, so on macOS each runs in the VM from the workspace's root, as in `limactl shell --workdir "$PWD" r1metal scripts/vmdisk.sh cargo test --workspace`; `scripts/gates.sh` runs there by itself.

@@ -27,7 +27,7 @@ pub(super) struct Ruler {
 
 impl Ruler {
     pub(super) fn new(width: i32, height: i32, robot: (f32, f32)) -> Ruler {
-        let (heading, body) = (font::spleen_16x32(), font::spleen_12x24());
+        let (heading, body) = (font::spline_16x32(), font::spline_12x24());
         let (band, gap) = measures::measure(&heading, &body);
         Ruler { spare_font: body.clone(), heading, body, width, height, band, gap, robot, has_status: false, left: 0 }
     }
