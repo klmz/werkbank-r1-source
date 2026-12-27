@@ -28,7 +28,7 @@ const REDACTED: &str = "(left out)";
 const ABSENT: &str = "absent";
 pub const BLUETOOTH_FILE: &str = "APCFG/APRDEB/BT_Addr";
 const BLUETOOTH_AT: usize = 0;
-pub(crate) const FIRMWARE: &str = "R1METAL";
+pub(crate) const FIRMWARE: &str = "WERKBANK";
 pub(crate) const HAS_EXTRAS: bool = cfg!(any(test, feature = "extras"));
 const UNKNOWN: &str = "UNKNOWN";
 const NONE: &str = "NONE";
@@ -353,7 +353,7 @@ mod tests {
         let values = |sources: &Sources| facts(sources).iter().map(Fact::to_value).collect::<Vec<String>>();
         assert_eq!(
             facts(&sources).iter().map(Fact::label).collect::<Vec<_>>(),
-            ["R1METAL", "KERNEL", "CPU", "RAM", "STORAGE", "IMEI", "WIFI", "WIFI SHOWN", "BLUETOOTH", MAKER_LABEL]
+            ["WERKBANK", "KERNEL", "CPU", "RAM", "STORAGE", "IMEI", "WIFI", "WIFI SHOWN", "BLUETOOTH", MAKER_LABEL]
         );
         assert_eq!(
             values(&sources),

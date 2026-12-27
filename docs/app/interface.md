@@ -57,7 +57,7 @@ In the other six themes each stage of the tree is a menu, a list of lines (`ui/s
 | `BELL` | how many alarms, reminders and timers are set (`3 SET`), or `NONE SET` |
 | `COST` | `$0.02 THIS MONTH`, recomputed each time its menu comes into view |
 | `POWER` | the battery level (`64%`) |
-| `ABOUT` | `R1METAL 0.2.2` |
+| `ABOUT` | `WERKBANK 0.2.2` |
 | a branch of four or fewer nodes that show | all their names (`PHOTO, VIDEO, PICTURES, VIDEOS`), scrolling sideways where too wide ([Style guide](style-guide.md#8-grids-and-lists)) |
 | `TOOLS`, and the `ROBOT` that holds it | `7 OF 8 TOOLS ON` |
 | `MEMORY`, `DAYS` | `WHAT IT KEEPS OF YOU`, `WHAT WAS SAID, DAY BY DAY` |
@@ -513,7 +513,7 @@ Before the first reading a line shows `MEASURING`; a line that needs a counted l
 
 | Line | Value | Source |
 |---|---|---|
-| `R1METAL` | `0.2.2` | the firmware version |
+| `WERKBANK` | `0.2.2` | the firmware version |
 | `KERNEL` | `LINUX 4.19.191-R1METAL #N` | `/proc/version`: release and build number, the count of commits in r1metal's history |
 | `CPU` | `MT6765, 8 CORTEX-A53, 2.2/1.6 GHZ` | `/proc/cpuinfo` (ARM `0x41`, `0xd03`); each frequency policy's highest clock under `/sys/devices/system/cpu/cpufreq` (`text::parse_kernel_number`) |
 | `RAM` | `3.8 GIB` | `/proc/meminfo` |
@@ -526,7 +526,7 @@ Before the first reading a line shows `MEASURING`; a line that needs a counted l
 
 The addresses come from NVRAM because the bootloader's `androidboot.lk_wifi_mac` and `androidboot.lk_bt_mac` are zeros on the R1. The LTE modem has no hardware address: its interfaces (`ccmni0` and up) are raw IP (`ARPHRD_RAWIP`), and its identity is the IMEI.
 
-**Unlocking the debug screen.** Five consecutive clicks on the `R1METAL` line (`Fact::Firmware`, `UNLOCK_PRESSES`) add the debug icon after `ABOUT` until the app restarts. The fifth click does not swing the line; the robot winks instead. A click on another line, or reopening the screen, resets the count.
+**Unlocking the debug screen.** Five consecutive clicks on the `WERKBANK` line (`Fact::Firmware`, `UNLOCK_PRESSES`) add the debug icon after `ABOUT` until the app restarts. The fifth click does not swing the line; the robot winks instead. A click on another line, or reopening the screen, resets the count.
 
 ## Debug
 
