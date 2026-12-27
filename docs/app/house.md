@@ -8,8 +8,8 @@ The connection is an address, under TLS alone, and a long-lived access token. `H
 
 | Line | Click |
 |---|---|
-| `SCAN QR CODE` | the window that scans takes the token, the address, or both with a blank or a line's end between (`Piece::parse`); Home Assistant shows the token as a code as it makes one |
-| `ADDRESS` | the keyboard, for the address |
+| `SCAN QR CODE` | the window that scans takes the token, the address, or both with a blank or a line's end between (`Piece::parse`). The Miniem integration shows both as one code: *Settings*, *Devices & services*, *Miniem*, *Configure*; Home Assistant itself shows a token's as it makes one |
+| `ADDRESS` | the keyboard, for the address, over as many lines as stand above the keys (`Ui::house_text_length`) |
 
 A code that is neither says `NO ADDRESS, NO TOKEN`. An address that differs from the one kept lets the kept token go, so that no server is sent a token meant for another (`Access::with`). Both are kept in the safe ([Storage](../firmware/storage.md)), and no log tells either. `FORGET`, the last line once the connection is whole, takes both away on a second click; the token stays valid in Home Assistant until it is deleted there.
 

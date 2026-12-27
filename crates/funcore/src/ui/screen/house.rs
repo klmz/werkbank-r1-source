@@ -255,10 +255,17 @@ impl Ui {
         (index == self.house.panel.line_count()).then(|| Item::new(FORGET, word).with_icon(FORGET_ICON))
     }
 
+    // As many characters as the lines between the bar and the keys hold, the caret's cell kept free: an address of Home Assistant's own cloud takes more than one.
+    fn house_text_length(&self) -> usize {
+        let (ruler, keys) = (&self.ruler, &self.house.keys);
+        let lines = (keys.top() - ruler.bar() - ruler.gap) / ruler.large().max(1);
+        (keys.line_length() * lines.max(1) as usize).saturating_sub(1).max(1)
+    }
+
     fn type_for_house(&mut self, typing: Option<Typing>) {
         self.depart(FORWARD);
-        let line = self.house.keys.line_length();
-        self.house.keys.begin(1, line);
+        let length = self.house_text_length();
+        self.house.keys.begin(1, length);
         let kept = self.house.standing.address.as_deref().unwrap_or_default();
         self.house.keys.set_text(typing.as_ref().map_or(kept, |typing| typing.text.as_str()));
         self.house.typing = typing;
@@ -343,5 +350,32 @@ impl Ui {
         let subject = self.house.typing.as_ref().map_or(ADDRESS, |typing| typing.title.as_str());
         let words = BarWords { subject: Some(subject), speech: Some(write_keys_speech), ..BarWords::default() };
         View::Typed { name: HOUSE, words, keys: KeyboardId::House, secret: None }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::pixel::PixelFormat;
+    use crate::gfx::theme::THEMES;
+
+    // The longest a scheme and a name of its own cloud's come to.
+    const CLOUD: &str = "https://abcdefghijklmnopqrstuvwxyz012345.ui.nabu.casa";
+
+    #[test]
+    fn whole_address_typed() {
+        let mut ui = Ui::new(480, 640, PixelFormat::XRGB8888, Vec::new());
+        for theme in THEMES {
+            ui.settings.theme = theme;
+            ui.relayout();
+            ui.type_for_house(None);
+            ui.house.keys.set_text(CLOUD);
+            assert_eq!(ui.house.keys.text(), CLOUD, "{theme:?}");
+            let foot = ui.ruler.bar() + ui.ruler.gap + (ui.house.keys.caret().0 as i32 + 1) * ui.ruler.large();
+            assert!(foot <= ui.house.keys.top(), "{theme:?}: over the keys");
+            ui.enter_house(0);
+            let kept = Order::Keep(Piece::typed(CLOUD).unwrap());
+            assert!(ui.take_house_orders().contains(&kept), "{theme:?}");
+        }
     }
 }
