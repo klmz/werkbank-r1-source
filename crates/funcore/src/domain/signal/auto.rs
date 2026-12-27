@@ -1,10 +1,10 @@
 //! Auto mode: the robot answers a conversation for the owner, each reply marked.
 
+use crate::ai::background;
+use crate::ai::models::Thinking;
 use crate::base::text::has_words;
 use crate::base::time::{MILLIS_PER_SECOND, SECONDS_PER_HOUR};
 use crate::domain::settings::Settings;
-use crate::openai::background;
-use crate::openai::models::Thinking;
 use crate::signal::address::ServiceId;
 use crate::signal::conversation::Entry;
 use alloc::collections::VecDeque;
@@ -72,7 +72,7 @@ pub(super) fn to_input(name: Option<&str>, recent: &[Entry]) -> String {
 
 /// The request of a turn by the model and effort of its use, its `input` as a turn hands it.
 pub fn to_request(thinking: Thinking, input: &str) -> String {
-    background::body(thinking, TASK.trim(), input, "")
+    background::bare_request(thinking, TASK.trim(), input)
 }
 
 pub(super) fn to_reply(text: &str) -> Option<String> {
@@ -283,7 +283,7 @@ mod tests {
         let recent: Vec<Entry> = recent(&entries).into_iter().cloned().collect();
         assert_eq!(recent.len(), CONTEXT_MESSAGES, "one deleted for everyone is none of them");
         let request = to_request(Thinking::STANDARD, &to_input(Some("Anna"), &recent));
-        assert!(request.contains("\"model\":\"gpt-6.1-terra\"") && request.contains("\"effort\":\"high\""));
+        assert!(request.contains("\"model\":\"claude-sonnet-5-6\"") && request.contains("\"effort\":\"medium\""));
         assert!(!request.contains("m11\\n") && request.contains("Owner: m13\\n"), "the last {CONTEXT_MESSAGES} alone");
         assert!(request.contains("You, for the owner: On my way\\nContact (Anna): Lunch \\\"today\\\"?\\n"));
         let marked = format!("{MARK}beep");

@@ -1,6 +1,7 @@
 //! The entire userspace of an r1metal device, in one static binary run as /init.
 
 mod about;
+mod ai;
 #[cfg(test)]
 #[path = "../../funcore/src/base/alloc_count.rs"]
 mod alloc_count;
@@ -26,7 +27,6 @@ mod media;
 mod memos;
 mod net;
 mod news;
-mod openai;
 mod pid1;
 mod pokedex;
 mod pool;

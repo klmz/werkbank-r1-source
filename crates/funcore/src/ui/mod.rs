@@ -56,6 +56,7 @@ use view::lines::{List, Lists};
 use view::passage::{Offscreen, Passage};
 use view::rail::Rail;
 
+use crate::ai::key::Kept;
 use crate::base::math::round;
 use crate::base::pixel::PixelFormat;
 use crate::base::time::{NANOS_PER_SECOND, seconds_to_next_minute};
@@ -148,7 +149,7 @@ pub struct Ui {
     debug: screen::debug::Debugging,
     themes: screen::themes::Themes,
     roles: Roles,
-    is_keyed: Option<bool>,
+    kept_keys: Option<Kept>,
     keying: screen::keying::Keying,
     safe: screen::safe::Safe,
     is_beneath: bool,
@@ -279,7 +280,7 @@ impl Ui {
             debug: screen::debug::Debugging::new(facts),
             themes: screen::themes::Themes::new(),
             roles: Roles::at(Settings::default().palette()),
-            is_keyed: None,
+            kept_keys: None,
             keying: screen::keying::Keying::new(),
             safe: screen::safe::Safe::new(Keyboard::new(keys)),
             is_beneath: false,
@@ -564,7 +565,6 @@ impl Ui {
                 | Screen::Web
                 | Screen::DeskPage
                 | Screen::DeskPin
-                | Screen::DeskKey
                 | Screen::Conversation,
             ) => self.keys_up().is_some_and(|id| !self.keyboard(id).is_resting()),
             Some(Screen::Themes) => {

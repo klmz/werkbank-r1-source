@@ -2,6 +2,7 @@
 // Screens are set up by the interface's setters for what they set, whether or not each says the screen changed.
 #![allow(unused_must_use)]
 
+use r1_funcore::ai::ledger::Ledger;
 use r1_funcore::base::pixel::PixelFormat;
 use r1_funcore::base::time::{NANOS_PER_MS, NANOS_PER_SECOND};
 use r1_funcore::cell::modem::Status as ModemStatus;
@@ -53,7 +54,6 @@ use r1_funcore::hw::power::battery::{Cell, Charger, Figures, Sample, Supply};
 use r1_funcore::input::Event;
 use r1_funcore::input::pose::G;
 use r1_funcore::logs::writer;
-use r1_funcore::openai::ledger::Ledger;
 use r1_funcore::signal::address::{Peer, ServiceId};
 use r1_funcore::signal::call::Kind as CallKind;
 use r1_funcore::signal::conversation::{Entry as Message, Reaction as MessageReaction, Status};

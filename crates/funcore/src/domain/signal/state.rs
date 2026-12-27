@@ -7,11 +7,11 @@ use super::list::{
 };
 use super::robot::{self, Question, Reply};
 use super::voices;
+use crate::ai::fault::Fault;
 use crate::base::time::SECONDS_PER_MINUTE;
 use crate::domain::cause::Cause;
 use crate::domain::pictures::{self, Given, Photo};
 use crate::gfx::palette::Roles;
-use crate::openai::fault::Fault;
 use crate::signal::address::{Peer, ServiceId};
 use crate::signal::attachment::{Finish, Job};
 use crate::signal::command::{Command, Outbound, Outgoing};

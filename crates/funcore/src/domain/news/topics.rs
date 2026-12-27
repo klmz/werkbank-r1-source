@@ -2,12 +2,12 @@
 
 use super::feed::{self, Feed};
 use super::stories::to_input;
+use crate::ai::background;
+use crate::ai::models::Thinking;
 use crate::base::language::Language;
 use crate::base::lines::values;
 use crate::base::text::{parse_switch, switch_word, to_one_line};
 use crate::domain::paper::names::is_name;
-use crate::openai::background;
-use crate::openai::models::Thinking;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -338,11 +338,6 @@ impl Topics {
         self.0.iter().filter(|topic| topic.is_on)
     }
 
-    // The rundown of that name, where it is kept and switched on.
-    pub(super) fn get_made(&self, name: &str) -> Option<&Topic> {
-        self.get(name).filter(|topic| topic.is_on)
-    }
-
     // The two a new device has that are kept no longer.
     pub(crate) fn lacking(&self) -> impl Iterator<Item = &'static str> {
         STANDARD.into_iter().filter(|name| self.get(name).is_none())
@@ -423,11 +418,6 @@ mod tests {
             [("news", true), ("finance", false), ("motorsport", true)]
         );
         assert_eq!(topics.made().count(), 2);
-        assert_eq!(
-            ["news", "finance", "weather"].map(|name| topics.get_made(name).map(|topic| topic.name.as_str())),
-            [Some("news"), None, None],
-            "one that is switched off or not kept is not made"
-        );
         let motorsport = topics.get("motorsport").unwrap();
         assert_eq!(
             motorsport.feeds().iter().map(Feed::source).collect::<Vec<_>>(),

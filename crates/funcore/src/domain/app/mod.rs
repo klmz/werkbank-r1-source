@@ -66,7 +66,6 @@ pub fn is_quiet(parts_off: &[bool]) -> bool {
 #[derive(Clone, Copy)]
 pub struct Debts {
     pub editor: bool,
-    pub reader: bool,
     pub chat: bool,
     pub signal: bool,
     pub router: bool,
@@ -85,8 +84,7 @@ pub enum Grantee {
 impl Debts {
     /// True while the radio rests: the device asleep, and nothing owed.
     pub const fn is_resting(self, is_awake: bool) -> bool {
-        !is_awake
-            && !(self.editor || self.reader || self.chat || self.signal || self.router || self.update || self.house)
+        !is_awake && !(self.editor || self.chat || self.signal || self.router || self.update || self.house)
     }
 
     /// The parts the lifted rest is granted to: the editor, Signal and Home Assistant's where they owe, by the look that lifted it.
@@ -126,20 +124,11 @@ mod tests {
     #[test]
     fn quiet_and_radio_rest() {
         assert!(is_quiet(&[true; 13]) && !is_quiet(&[true, false, true]), "one part running");
-        let none = Debts {
-            editor: false,
-            reader: false,
-            chat: false,
-            signal: false,
-            router: false,
-            update: false,
-            house: false,
-        };
+        let none = Debts { editor: false, chat: false, signal: false, router: false, update: false, house: false };
         assert!(none.is_resting(false) && !none.is_resting(true), "asleep with nothing owed it rests, awake never");
         assert_eq!(none.to_grantees().count(), 0);
         let owing = [
             Debts { editor: true, ..none },
-            Debts { reader: true, ..none },
             Debts { chat: true, ..none },
             Debts { signal: true, ..none },
             Debts { router: true, ..none },
@@ -151,7 +140,6 @@ mod tests {
             owing.map(|debts| debts.to_grantees().collect::<alloc::vec::Vec<Grantee>>()),
             [
                 alloc::vec![Grantee::Editor],
-                alloc::vec![],
                 alloc::vec![],
                 alloc::vec![Grantee::Signal],
                 alloc::vec![],

@@ -2,6 +2,11 @@
 
 pub mod state;
 
+use crate::ai::background::{self, Text};
+use crate::ai::fault::Fault;
+use crate::ai::ledger::SummaryKind;
+use crate::ai::models::Thinking;
+use crate::ai::transcript;
 use crate::base::text::has_words;
 use crate::codec::aac::FRAME;
 use crate::domain::paper::names::{directory, folder, pages_file, sound_file, summary_file, words_file};
@@ -9,11 +14,6 @@ use crate::domain::paper::pages::to_pages;
 use crate::domain::paper::sheet::{self, Subject};
 use crate::domain::shelf::Shelf;
 use crate::gfx::palette::Roles;
-use crate::openai::background::{self, Text};
-use crate::openai::fault::Fault;
-use crate::openai::ledger::SummaryKind;
-use crate::openai::models::Thinking;
-use crate::openai::transcript;
 use crate::storage::Files;
 use crate::storage::paths::Listed;
 use alloc::format;
@@ -274,7 +274,7 @@ mod tests {
 
         fn summarize(&mut self, _: SummaryKind, words: &str) -> Result<Text, Fault> {
             self.effects.push(format!("summarize {words}"));
-            Ok(Text { text: "Summed.".into(), usage: crate::openai::tokens::Usage::default() })
+            Ok(Text { text: "Summed.".into(), usage: crate::ai::tokens::Usage::default() })
         }
 
         fn to_page_marks(&mut self) -> ((u64, i16), Roles) {

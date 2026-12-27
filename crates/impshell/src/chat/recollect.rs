@@ -1,13 +1,13 @@
 use super::{Robot, files};
-use crate::openai::write;
+use crate::ai::write;
 use crate::voiced::Shared;
 use crate::wifi::radio::Hold;
 use crate::{clock, log};
+use r1_funcore::ai::background::Work;
 use r1_funcore::base::time::Moment;
 use r1_funcore::base::time::stamp::parse_compact_day;
 use r1_funcore::domain::chat::recollect::{self, Recollection};
 use r1_funcore::domain::chat::transcript;
-use r1_funcore::openai::background::Work;
 use r1_funcore::storage::CHAT_TALK;
 
 pub(super) fn work(shared: &Shared<Robot>) -> ! {

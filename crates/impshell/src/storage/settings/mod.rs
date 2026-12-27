@@ -113,19 +113,19 @@ fn apply_flash(
     partition: Option<&Data>,
     settings: Settings,
     flash: Option<Flash>,
-) -> (Settings, Option<String>, Option<String>) {
+) -> (Settings, Vec<String>, Option<String>) {
     let Some(mut flash) = flash else {
-        return (settings, None, None);
+        return (settings, Vec::new(), None);
     };
     let Some(data) = partition else {
-        return (flash.apply_to(settings), None, None);
+        return (flash.apply_to(settings), Vec::new(), None);
     };
     let stored = data.text(INTERFACE, STAMP_FILE).inspect_err(|e| log!("settings: reading the flash: {e}"));
     if !flash.is_new(stored.ok().flatten().as_deref()) {
-        return (settings, None, None);
+        return (settings, Vec::new(), None);
     }
     let (current_stamp, pending_stamp) = flash.stamps_to_keep();
-    let (settings, key) = (flash.apply_to(settings), flash.key.take());
+    let (settings, keys) = (flash.apply_to(settings), std::mem::take(&mut flash.keys));
     let result =
         data.put(INTERFACE, settings::FILE, settings.to_text().as_bytes()).and_then(|()| match &current_stamp {
             Some(stamp) => data.put(INTERFACE, STAMP_FILE, stamp.as_bytes()),
@@ -133,7 +133,7 @@ fn apply_flash(
         });
     let is_stored = match result {
         Ok(()) => {
-            log!("{}", to_flash_line(&flash, &settings, key.is_some()));
+            log!("{}", to_flash_line(&flash, &settings, !keys.is_empty()));
             true
         }
         Err(e) => {
@@ -141,7 +141,7 @@ fn apply_flash(
             false
         }
     };
-    (settings, key, pending_stamp.filter(|_| is_stored))
+    (settings, keys, pending_stamp.filter(|_| is_stored))
 }
 
 fn forget_uses(data: &Data, event: &str) -> io::Result<()> {
@@ -155,13 +155,13 @@ fn work(data: &Data, board: &Board<State>, flash: Option<Flash>) {
     // The partition is waited for here alone; what an earlier run kept is read off it where there is one.
     let partition = data.wait_decided().then_some(data);
     let (kept, text) = read_settings(partition);
-    let (settings, key, mut pending_stamp) = apply_flash(partition, kept, flash);
+    let (settings, keys, mut pending_stamp) = apply_flash(partition, kept, flash);
     let bell = read_bell(partition, text.as_deref());
     let topics = read_topics(partition, text.as_deref());
     let spellings = read_spellings(partition);
     let known = networks::read_known(partition);
     let (secret, places) = (networks::read_secret(partition), networks::read_places(partition, &known));
-    let stored = StoredSettings { settings, known: known.entries(), key, bell, topics, spellings };
+    let stored = StoredSettings { settings, known: known.entries(), keys, bell, topics, spellings };
     board.lock().begin_serving((known, secret, places), stored);
     board.raise();
     while let Step::Serve(order) = board.wait(State::next_step) {
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn no_partition_gives_defaults() {
-        let flash = Flash { stamp: 7, logging: Logging::Off, key: Some("sk-proj-Fake0Key_-9".into()) };
+        let flash = Flash { stamp: 7, logging: Logging::Off, keys: vec!["sk-ant-Fake0Key_-9".into()] };
         let keeper = Keeper::start(Data::unusable(), Some(flash)).unwrap();
         let mut epoll = Epoll::with_fd(keeper.fd());
         assert_eq!(
@@ -389,8 +389,8 @@ mod tests {
         assert_eq!(stored.topics, Topics::default(), "the two rundowns a new device has");
         assert_eq!(stored.spellings, Spellings::default(), "and no spelling");
         assert_eq!(
-            (stored.settings, stored.known, stored.key, keeper.take_stored().is_none()),
-            (Settings { logging: Logging::Off, ..Settings::default() }, Vec::new(), None, true),
+            (stored.settings, stored.known, stored.keys, keeper.take_stored().is_none()),
+            (Settings { logging: Logging::Off, ..Settings::default() }, Vec::new(), Vec::new(), true),
             "once, with the flash's choice, which nothing kept outweighs, and no key where none can be kept"
         );
         keeper.keep_rundowns(Topics::parse("rundown finance off\n"));

@@ -609,7 +609,6 @@ impl Ui {
                 | Screen::Spelling
                 | Screen::CallSearch
                 | Screen::DeskPin
-                | Screen::DeskKey
                 | Screen::Key
                 | Screen::Safe
                 | Screen::Ring

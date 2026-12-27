@@ -144,7 +144,7 @@ pub(crate) fn head(connection: &mut Connection) -> Option<(String, Vec<u8>)> {
     Some((head, body))
 }
 
-pub(crate) struct Peer(pub(crate) Connection);
+pub(crate) struct Peer(pub(super) Connection);
 
 impl Peer {
     pub(super) fn greet(&mut self) -> String {

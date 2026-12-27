@@ -3,11 +3,11 @@
 use super::Memo;
 use super::Request;
 use super::state::{Report, Round};
+use crate::ai::ledger::SummaryKind;
 use crate::domain::cause::Cause;
 use crate::domain::scribe::Entry;
 use crate::domain::shelf::Shelf;
 use crate::domain::tally::Shelves;
-use crate::openai::ledger::SummaryKind;
 use crate::storage::SaveFault;
 use alloc::string::String;
 use alloc::vec::Vec;

@@ -1,12 +1,13 @@
+use crate::ai::{Account, transcript};
 use crate::log;
-use crate::openai::{Account, transcript};
 use crate::voiced::{Part, Shared, Worker};
 use crate::wifi::radio::{Hold, NetworkDown};
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
+use r1_funcore::ai::transcript::Subject;
 use r1_funcore::domain::signal::drafts::{Draft, Recording};
 use r1_funcore::domain::signal::spellings::Spellings;
 use r1_funcore::domain::voice::Phase;
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::transcript::Subject;
 use r1_funcore::signal::DRAFT_THREADS;
 use std::ffi::CStr;
 use std::io;
@@ -43,7 +44,7 @@ impl Worker for Writer {
     const DOWN: fn(&Hold) -> &NetworkDown = Hold::down;
 
     fn stay(&self, shared: &Shared<Self>, _: bool) -> Result<Hold, Fault> {
-        shared.account.hold()
+        shared.account.hold(Service::Gemini)
     }
 
     fn turn(&self, shared: &Shared<Self>, stay: &mut Option<Hold>, recordings: Vec<Recording>) {
@@ -51,8 +52,8 @@ impl Worker for Writer {
         for recording in recordings {
             shared.set_phase(Phase::Writing);
             let spellings = shared.board.lock().job.spellings().to_vec();
-            let (sound, told) = ((&recording.sound[..], recording.seconds), (Subject::Message, "", &spellings[..]));
-            match transcript::transcribe(&shared.account, hold.down(), sound, told, None) {
+            let (sound, told) = ((&recording.sound[..], recording.seconds), (Subject::Message, &spellings[..]));
+            match transcript::transcribe(&shared.account, hold.down(), sound, told) {
                 Ok(words) => shared.board.tell(|state| state.take_words(words)),
                 Err(fault) => {
                     log!("signal: the message said is not written down: {fault}");

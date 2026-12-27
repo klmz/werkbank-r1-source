@@ -1,9 +1,9 @@
 //! The conversation's stored seed, switches and thread of items.
 
 use super::onboarding::{Plan, SEED_BYTES};
+use crate::ai::chat::answer::{is_compaction, is_message};
 use crate::base::code::{hex, unhex};
 use crate::base::json::value_at;
-use crate::openai::chat::answer::is_compaction;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -51,7 +51,7 @@ impl RobotState {
     }
 }
 
-/// The items sent to the service every turn: from the newest compaction item on.
+/// The items sent to the service every turn: from the newest answer that folded the thread on.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Thread {
     // The items, oldest first, one line each.
@@ -82,7 +82,7 @@ pub struct Shown {
 }
 
 fn is_item(line: &str) -> bool {
-    line.starts_with('{') && value_at(line, &[]).is_some_and(|value| value.len() == line.len())
+    line.starts_with('{') && value_at(line, &[]).is_some_and(|value| value.len() == line.len()) && is_message(line)
 }
 
 fn to_line(item: &str) -> String {
@@ -90,7 +90,7 @@ fn to_line(item: &str) -> String {
 }
 
 impl Thread {
-    /// Parses the file, skipping a line a cut write left, so it costs its own item and no later turn.
+    /// Parses the file, skipping a line a cut write left, so it costs its own item and no later turn, and an item of another service's, which an earlier firmware kept.
     pub fn parse(file: &str) -> Thread {
         let mut thread = Thread::default();
         for line in file.lines().map(str::trim).filter(|line| is_item(line)) {
@@ -173,39 +173,40 @@ mod tests {
         assert_eq!((RobotState::parse(""), RobotState::parse("0707\n")), (None, None));
     }
 
+    const SAID: &str = r#"{"role":"user","content":[{"type":"text","text":"Hi"}]}"#;
+    const FOLD: &str =
+        r#"{"role":"assistant","content":[{"type":"compaction","content":"We met."},{"type":"text","text":"Yes."}]}"#;
+
     #[test]
     fn compaction_and_cut_line() {
         let mut thread = Thread::default();
-        assert_eq!(thread.add(r#"{"type":"message"}"#.into()), FileChange::Line("{\"type\":\"message\"}\n".into()));
-        let change = thread.add(r#"{"type":"compaction"}"#.into());
+        assert_eq!(thread.add(SAID.into()), FileChange::Line(format!("{SAID}\n")));
+        let change = thread.add(FOLD.into());
         assert!(change.is_folded());
-        assert_eq!(thread.items, vec![r#"{"type":"compaction"}"#]);
-        let file = format!("{}{{\"type\":\"mess", thread.to_text());
+        assert_eq!(thread.items, vec![FOLD]);
+        let other = r#"{"type":"message","role":"user","content":[{"type":"input_text","text":"Hi"}]}"#;
+        let file = format!("{other}\n{}{{\"role\":\"us", thread.to_text());
         let parsed = Thread::parse(&file);
-        assert_eq!(parsed.items.len(), 1);
+        assert_eq!(parsed.items, vec![FOLD], "neither a line cut short nor an item of another service's");
         assert!(parsed.needs_rewrite(&file) && !parsed.needs_rewrite(&thread.to_text()));
     }
 
     #[test]
     fn shown_by_place() {
         let mut thread = Thread::default();
-        thread.add(r#"{"kept":1}"#.into());
-        let (change, first) = thread.add_shown(r#"{"kept":1}"#.into(), r#"{"photo":1}"#.into());
-        assert_eq!(change, FileChange::Line("{\"kept\":1}\n".into()), "the file keeps it without its photo");
-        let (_, second) = thread.add_shown(r#"{"kept":1}"#.into(), r#"{"photo":2}"#.into());
+        thread.add(SAID.into());
+        let (change, first) = thread.add_shown(SAID.into(), "photo 1".into());
+        assert_eq!(change, FileChange::Line(format!("{SAID}\n")), "the file keeps it without its photo");
+        let (_, second) = thread.add_shown(SAID.into(), "photo 2".into());
         let shown = [first, second];
         assert_eq!(
             thread.to_sent(&shown),
-            [r#"{"kept":1}"#, r#"{"photo":1}"#, r#"{"photo":2}"#],
+            [SAID, "photo 1", "photo 2"],
             "messages of the same words go each with its own photo, an earlier one of those words with none"
         );
-        thread.add(r#"{"type":"compaction"}"#.into());
-        thread.add(r#"{"type":"message"}"#.into());
-        assert_eq!(
-            thread.to_sent(&shown),
-            [r#"{"type":"compaction"}"#, r#"{"type":"message"}"#],
-            "folded away, they are sent no more"
-        );
+        thread.add(FOLD.into());
+        thread.add("later".into());
+        assert_eq!(thread.to_sent(&shown), [FOLD, "later"], "folded away, they are sent no more");
         assert_eq!((thread.clear(), thread.items.len()), (FileChange::Rewrite(String::new()), 0), "an empty file");
     }
 

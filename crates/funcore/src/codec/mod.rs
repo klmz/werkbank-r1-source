@@ -3,7 +3,6 @@
 pub mod aac;
 mod boolean;
 mod edge;
-pub mod form;
 pub mod h264;
 pub mod http;
 pub(crate) mod ivf;
@@ -14,7 +13,6 @@ pub(crate) mod picture;
 pub mod qr;
 pub mod vp8;
 pub(crate) mod vp9;
-pub(crate) mod zstd;
 
 /// Why a file's index, a parameter set or a slice is unusable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

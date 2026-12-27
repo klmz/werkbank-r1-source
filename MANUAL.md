@@ -1,11 +1,11 @@
 # r1metal
 
-Your R1 runs r1metal: a robot you talk to, a camera, audio notes, a translator, a daily news edition, a web browser you talk to, a bell for alarms, reminders and timers, and Signal with its calls. What OpenAI does for it is paid with your own key, and COST shows every cent.
+Your R1 runs r1metal: a robot you talk to, a camera, audio notes, a translator, a daily news edition, a web browser you talk to, a bell for alarms, reminders and timers, and Signal with its calls. What Claude and Gemini do for it is paid with your own keys, and COST shows every cent.
 
 ## First start
 
 1. Choose a passphrase of 6 to 12 characters and type it again. It encrypts everything the device keeps of you, your keys, passwords, Signal and settings, your photos, videos, notes, translations, news and the conversation, and is asked at every start. Three wrong ones power the device off. Nothing recovers a lost passphrase: only a flash with --wipe starts over, and erases everything.
-2. Without an OpenAI key a window asks for one. On a computer run r1 key --qr, choose SCAN QR CODE and show the code to the camera. WIFI in the same window joins a network first.
+2. A window asks for a key to Claude, then for one to Gemini. On a computer run r1 key --qr, choose SCAN QR CODE and show the code to the camera. WIFI in the same window joins a network first.
 3. Join your network under SETTINGS, WIFI: pick it, type its password, and the done key joins. A network is kept once a join worked.
 
 At the first start after an update from an earlier r1metal, type your passphrase as before: the window says ENCRYPTING while your photos, videos, notes, news and the conversation are moved under it, for as long as they are large.
@@ -28,10 +28,10 @@ SETTINGS, THEMES lays everything out in one of seven themes: Stage, Dial (the st
 
 - Hold the button and speak: it answers in its voice and on screen. Touch it in the conversation to mute it; then type, and a click sends.
 - Where you ask for steps or for things to choose among, it answers with a list and reads it out item by item. Where you compare things, it answers with a table: the table is shown and not read out, and the robot says what it comes to.
-- Ask it to show you something ("show me the Chrysler Building", "draw me a riddle") and a picture stands under its reply: one it takes from the web, or one OpenAI's image model draws for it, DRAWING in the bar meanwhile, which you pay for as COST shows under CHAT, PICTURES. Under the picture stands where it is from. A picture stays with its day and goes when you forget the day.
+- Ask it to show you something ("show me the Chrysler Building", "draw me a riddle") and a picture stands under its reply: one it takes from the web, or one Gemini draws for it, DRAWING in the bar meanwhile, which you pay for as COST shows under CHAT, PICTURES. Under the picture stands where it is from. A picture stays with its day and goes when you forget the day.
 - At first it gets to know you; from then on it keeps a memory of what you ask it to remember and what it learns. SETTINGS, FEATURES, ROBOT, MEMORY lists the facts it keeps and DAYS the days of the conversation, each page ending in FORGET. FORGET under ROBOT clears the thread it is given every turn. Ask it to forget something and it opens that line for your click: it never forgets by itself.
 - Its tools, each switched under ROBOT, TOOLS: the web search; the device, where it opens every screen and every menu of the settings, sets brightness, volume, theme, colors and the clock's offset, alarms, reminders and timers, changes settings, has the sections of the news changed, and keeps the spellings of Signal's messages said; your notes and translations; the news; the camera; Signal, where it reads your conversations, writes drafts you send with a click, and opens AUDIO or VIDEO for whom you ask it to call, for your click; Hue, where it pairs with the Philips Hue bridge on your WiFi once you press the round button on top of the bridge and ask it to, then switches, dims, colors and whitens your rooms, zones and lights or recalls a scene as you ask, and unpairs the bridge when you ask; pictures, where it shows one in the conversation, drawn or fetched from the web. Signal stays off until you switch it on.
-- A setting it changes is set at once, whatever it costs. Only what leaves the device less safe or less private waits on its line for your click: a tool switched on, READ ALOUD on, SAID MESSAGES as text, KEEP PIN on, DRIVE on, USB MODEM on, VPN off. What is typed or scanned, the passphrase, a PIN, a password, the OpenAI key, a tunnel's config, it opens the screen for and leaves to you.
+- A setting it changes is set at once, whatever it costs. Only what leaves the device less safe or less private waits on its line for your click: a tool switched on, READ ALOUD on, SAID MESSAGES as text, KEEP PIN on, DRIVE on, USB MODEM on, VPN off. What is typed or scanned, the passphrase, a PIN, a password, a key to a service, a tunnel's config, it opens the screen for and leaves to you.
 - Show it something: in the photo viewfinder touch the robot. It takes a photo for itself alone, kept nowhere, and the conversation opens with "photo attached" at its foot. What you say or type next goes with the photo; leaving the conversation drops it. With the camera tool off, touching the robot there does nothing.
 - Ask it for an alarm, a reminder or a timer ("wake me at seven", "remind me of the dentist on Friday at nine", "ten minutes"), as many as you like. It says the day and time it set. BELL takes the same without the robot (see The bell).
 - ROBOT also sets the model and reasoning of the conversation and of its daily recollection.
@@ -39,7 +39,7 @@ SETTINGS, THEMES lays everything out in one of seven themes: Stage, Dial (the st
 ## Camera
 
 - PHOTO: a click takes a photo; the wheel switches front and rear; touching the robot shows it a photo (see The robot). The screen then holds the photo, shows it developed and, once drawn, its pixel art; a click or a swipe back returns to the viewfinder. VIDEO: a click starts and stops a recording at 720p and 60 frames a second.
-- Every saved photo is also redrawn as pixel art by OpenAI.
+- Every saved photo is also redrawn as pixel art by Gemini.
 - PICTURES and VIDEOS: a click shows an item large or plays a video; touching the robot switches between a photo and its art. On each picture: delete and redraw (two touches), send to Signal (one touch), as it shows: its art, or the photo as taken. On each video: delete, and send to Signal, which takes a video of up to about 50 seconds; a longer one says TOO LARGE TO SEND.
 
 ## Notes and the translator
@@ -109,20 +109,20 @@ A switch turns at a click. Any other setting: a click, the wheel to the value wh
 - MOBILE DATA: MODEM switches the modem on, off on a new device; where WiFi is not to be had, the device then goes online over the SIM, and the line shows the modem's state. A SIM that asks for its PIN: SIM PIN, type it on the digits, and the done key hands it over. KEEP PIN, on for a new device, keeps a PIN the SIM took for every start after; off, the PIN is typed at each start and the kept one is forgotten. The APN is the network's own: nothing to set. USB MODEM, off on a new device, makes the R1 a modem for a computer on the cable: with MODEM on and the SIM online, the computer goes online over the SIM, with nothing to set up on it, and the line shows how that stands. VPN sends everything that computer sends through a WireGuard tunnel, and nothing at all while the tunnel is down; what the R1 itself sends stays outside the tunnel. TUNNEL scans the tunnel's config: SCAN QR CODE, and show the camera the config as a QR code, as qrencode -t ansiutf8 < wg0.conf draws it on a computer. FORGET in the same window takes the config away.
 - PASSPHRASE changes the passphrase: type the one in use, then the new one twice, and the window says PASSPHRASE CHANGED. Nothing is encrypted anew, so it takes a moment, on the battery too.
 - USB DRIVE: its one line, DRIVE, off on a new device. Switched on, a computer on the cable sees your photos, videos, notes, translations, news and the robot's conversation as a read-only drive, not encrypted; switched off, it sees a drive with nothing in it.
-- COST: what OpenAI was paid, by app and by month. LIMIT, a line in it above SET OPENAI API KEY: the most a month may cost, $25 on a new device; once it is reached, new work says LIMIT REACHED.
+- COST: what the services were paid, by app and by month. LIMIT, a line in it above SET THE API KEYS: the most a month may cost, $25 on a new device; once it is reached, new work says LIMIT REACHED.
 - POWER: the battery, the time left, STANDBY, REBOOT and POWER OFF. ABOUT: what the device runs and is.
 
 ## Battery and cable
 
 The battery stands in a corner of home, in Pads at the top of the display, red when low. On a computer's port the R1 charges to a ceiling and holds there, the icon green; touch it to charge to full. On a cable the device does not sleep by itself. With DRIVE switched on under SETTINGS, USB DRIVE (see Settings), a computer on the cable sees it as a read-only drive. With USB MODEM switched on under SETTINGS, MOBILE DATA, a computer on the cable goes online over the SIM.
 
-## What goes to OpenAI
+## What goes to Claude and Gemini
 
-What you say or type to the robot and the photos you show it; your notes and translations; the news stories; what you say to the browser; a request to it that the device cannot open itself, with the page on screen; the address of a page the device cannot read; a page you have read aloud; what you say to the bell, with the rings that are set; what you ask of the sections, with the sections kept and their feeds; photos for pixel art; Signal messages read aloud or said for a draft, the latter with your spellings, and in auto mode a conversation's recent messages; with the Signal tool on, what the robot reads there; with the Hue tool on, the names of your bridge's rooms, zones, lights and scenes and how they stand; with the pictures tool on, what the robot has the image model draw. Nothing else. A picture the robot takes from the web the device fetches from its site itself.
+To Gemini goes what you say, what is read aloud, what the translator hears, and the photos for pixel art and what is drawn; to Claude what is to be thought about or written. In all: what you say or type to the robot and the photos you show it; your notes and translations; the news stories; what you say to the browser; a request to it that the device cannot open itself, with the page on screen; the address of a page the device cannot read; a page you have read aloud; what you say to the bell, with the rings that are set; what you ask of the sections, with the sections kept and their feeds; photos for pixel art; Signal messages read aloud or said for a draft, the latter with your spellings, and in auto mode a conversation's recent messages; with the Signal tool on, what the robot reads there; with the Hue tool on, the names of your bridge's rooms, zones, lights and scenes and how they stand; with the pictures tool on, what the robot has the image model draw. Nothing else. A picture the robot takes from the web the device fetches from its site itself.
 
 ## Words on the bar
 
-- NO OPENAI KEY: none is set; SET OPENAI API KEY, last under COST, scans one.
+- NO CLAUDE KEY, NO GEMINI KEY: none is set; SET THE API KEYS, last under COST, scans one.
 - LIMIT REACHED: the month's limit is spent.
 - NO NETWORK, NO ANSWER, REFUSED: the network or the service failed.
 - NOT HEARD: too short to write down.

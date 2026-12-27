@@ -1,9 +1,9 @@
 use super::Shared;
-use crate::openai::{Account, write};
+use crate::ai::{Account, write};
 use crate::{log, sys};
+use r1_funcore::ai::background::Work;
 use r1_funcore::domain::signal::auto;
 use r1_funcore::domain::signal::state::State;
-use r1_funcore::openai::background::Work;
 
 pub(super) fn write_turns(shared: &Shared, account: &Account) -> ! {
     loop {

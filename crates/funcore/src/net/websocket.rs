@@ -117,10 +117,11 @@ pub enum Message {
 }
 
 impl Message {
-    /// The text of a text message; none for any other.
-    pub fn text(self) -> Option<String> {
+    /// The text of a message, which a server may send as bytes too; none for one that holds none.
+    pub fn into_text(self) -> Option<String> {
         match self {
             Message::Text(text) => Some(text),
+            Message::Binary(bytes) => String::from_utf8(bytes).ok(),
             _ => None,
         }
     }
@@ -435,7 +436,11 @@ mod tests {
             Action::from_message(Some(Message::Text("Hello".into()))),
             Action::Message(Message::Text("Hello".into()))
         );
-        assert_eq!([Message::Text("Hi".into()).text(), Message::Binary(vec![1]).text()], [Some("Hi".into()), None]);
+        assert_eq!(
+            [Message::Text("Hi".into()), Message::Binary(b"Hi".to_vec()), Message::Binary(vec![0xFF])]
+                .map(Message::into_text),
+            [Some("Hi".into()), Some("Hi".into()), None]
+        );
         assert_eq!(
             [Violation::TooLong, Violation::Masked, Violation::NotText].map(Violation::status),
             [1009, 1002, 1002],

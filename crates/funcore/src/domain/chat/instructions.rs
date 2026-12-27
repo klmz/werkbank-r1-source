@@ -3,11 +3,11 @@
 use super::memory::Memory;
 use super::onboarding::Plan;
 use super::tools::to_told;
+use crate::ai::models::chat::CACHE_DURATION;
+use crate::ai::request::with_modules;
 use crate::base::text::{AND, to_listing};
 use crate::base::time::stamp::parse_compact_day;
 use crate::domain::settings::{Tool, Tools};
-use crate::openai::models::chat::CACHE_DURATION;
-use crate::openai::request::with_modules;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -134,10 +134,9 @@ pub fn to_voice_instructions(memory: &Memory) -> String {
     )
 }
 
-/// The speech model's prompt: the two names, for their spelling.
-pub fn to_speech_prompt(memory: &Memory) -> String {
-    let names: Vec<&str> = memory.user_name().into_iter().chain(memory.robot_name()).collect();
-    names.join(", ")
+/// The two names, which the speech model writes as they are written here.
+pub fn to_vocabulary(memory: &Memory) -> Vec<String> {
+    memory.user_name().into_iter().chain(memory.robot_name()).map(String::from).collect()
 }
 
 #[cfg(test)]
@@ -198,9 +197,7 @@ mod tests {
         let mut memory = Memory::default();
         assert_eq!(to_voice_instructions(&memory), VOICE.trim());
         assert!(
-            VOICE.contains("in the language it is written in, and never translate it")
-                && VOICE.contains("as a native speaker of that language")
-                && VOICE.contains("no trace of an accent"),
+            VOICE.contains("as its own native speakers speak it") && VOICE.contains("no trace of an accent"),
             "a reply in any language is said in it, as its own speakers say it"
         );
         memory.set_tones(&["calm".into()]);
@@ -212,13 +209,13 @@ mod tests {
     }
 
     #[test]
-    fn speech_prompt_names() {
+    fn names_spelled() {
         let mut memory = Memory::default();
         memory.set_profile(Area::Name, &["Anna".into()], false);
-        assert_eq!(to_speech_prompt(&memory), "Anna");
+        assert_eq!(to_vocabulary(&memory), ["Anna"]);
         memory.set_robot_name(Some("Pixel"), None, "d").unwrap();
-        assert_eq!(to_speech_prompt(&memory), "Anna, Pixel");
-        assert_eq!(to_speech_prompt(&Memory::default()), "");
+        assert_eq!(to_vocabulary(&memory), ["Anna", "Pixel"]);
+        assert!(to_vocabulary(&Memory::default()).is_empty());
     }
 
     #[test]

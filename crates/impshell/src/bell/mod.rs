@@ -1,14 +1,15 @@
+use crate::ai::{Account, write};
 use crate::log;
-use crate::openai::{Account, write};
 use crate::sys;
 use crate::voiced::{ChoreRunner, Part, Shared, Worker};
 use crate::wifi::radio::{Hold, NetworkDown};
+use r1_funcore::ai::background::Work;
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
+use r1_funcore::ai::transcript::Subject;
 use r1_funcore::domain::bell;
-use r1_funcore::domain::bell::state::{self, PROMPT};
+use r1_funcore::domain::bell::state;
 use r1_funcore::domain::voice::{Query, Voice};
-use r1_funcore::openai::background::Work;
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::transcript::Subject;
 use std::ffi::CStr;
 use std::io;
 
@@ -27,9 +28,9 @@ impl Setter {
 
 // Writes a request said down, and has the language model read it into the calls that change the bell, in the stay `stay` keeps, which the model's step lets go of where it waits long.
 fn read(shared: &Shared<Taker>, query: Query, stay: &mut Option<Hold>) -> Result<String, Fault> {
-    let down = shared.account.keep_hold(stay)?;
-    let subject = (Subject::BellRequest, PROMPT);
-    let request = shared.write_down(query, &down, subject, "bell: the request said is not written down", None)?;
+    let down = shared.account.keep_hold(Service::Claude, stay)?;
+    let subject = (Subject::BellRequest, &[][..]);
+    let request = shared.write_down(query, &down, subject, "bell: the request said is not written down")?;
     shared.board.tell(Voice::begin_reading);
     let input = shared.board.lock().to_input(&request, sys::realtime_seconds());
     write::write_text(&shared.account, stay, Work::BellCalls, &input, bell::to_request)
@@ -47,7 +48,7 @@ impl Worker for Taker {
     const DOWN: fn(&Hold) -> &NetworkDown = Hold::down;
 
     fn stay(&self, shared: &Shared<Self>, _: bool) -> Result<Hold, Fault> {
-        shared.account.hold()
+        shared.account.hold(Service::Claude)
     }
 
     fn turn(&self, shared: &Shared<Self>, stay: &mut Option<Hold>, queries: Vec<Query>) {

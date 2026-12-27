@@ -1,14 +1,13 @@
 //! The edition's schedule and the result of making one.
 
 use super::state::EditionRequest;
+use crate::ai::fault::Fault;
 use crate::domain::cause::Cause;
 use crate::domain::shelf::Shelf;
-use crate::openai::fault::Fault;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec::Vec;
 
-/// The file of the last day the thread tried unasked, with the rundowns it asked for anew that day.
+/// The file of the last day the thread tried unasked.
 pub const TRIED_FILE: &str = "tried";
 
 /// True while a news screen shows, so a due and incomplete edition is tried again.
@@ -20,8 +19,6 @@ pub fn is_wanted(shelf: Option<Shelf>) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Try(EditionRequest),
-    // Looks at the pending rundowns.
-    Look(EditionRequest),
     // Sets the alarm.
     Arm(EditionRequest),
     Wait,
@@ -50,7 +47,7 @@ impl Schedule {
     pub fn begin_pass(&mut self, request: Option<EditionRequest>, utc: u64) {
         self.next = match request {
             Some(request) if request.should_try(self.is_due(utc)) => Step::Try(request),
-            Some(request) => Step::Look(request),
+            Some(request) => Step::Arm(request),
             None => Step::Wait,
         };
     }
@@ -58,8 +55,7 @@ impl Schedule {
     pub const fn next_step(&mut self) -> Step {
         let step = self.next;
         self.next = match step {
-            Step::Try(request) => Step::Look(request),
-            Step::Look(request) => Step::Arm(request),
+            Step::Try(request) => Step::Arm(request),
             Step::Arm(_) | Step::Wait => Step::Wait,
         };
         step
@@ -73,29 +69,18 @@ impl Schedule {
     }
 }
 
-/// The result of asking for a rundown.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outcome {
-    // The answer came at once and the rundown is stored.
-    Kept,
-    // The model works on it, and a later look collects it.
-    Pending,
-}
-
-/// The result of making an edition or of a look at the pending rundowns.
+/// The result of making an edition.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct EditionResult {
     pub kept_count: u32,
-    pub waiting_count: usize,
     pub cause: Option<Cause>,
 }
 
 impl EditionResult {
     /// Counts a rundown's outcome.
-    pub fn add(&mut self, outcome: &Result<Outcome, Fault>) {
+    pub fn add(&mut self, outcome: &Result<(), Fault>) {
         match outcome {
-            Ok(Outcome::Kept) => self.kept_count += 1,
-            Ok(Outcome::Pending) => self.waiting_count += 1,
+            Ok(()) => self.kept_count += 1,
             Err(fault) => self.add_fault(fault),
         }
     }
@@ -107,41 +92,21 @@ impl EditionResult {
 
     /// The log line of a making that took `ms`.
     pub fn to_made_line(&self, ms: u128) -> String {
-        let Self { kept_count, waiting_count, .. } = self;
-        format!("news: {kept_count} rundowns kept and {waiting_count} on their way, {ms} ms after the making began")
-    }
-
-    /// The log line of a look that took `ms` and left `waiting` pending.
-    pub fn to_looked_line(&self, waiting: usize, ms: u128) -> String {
-        let kept_count = self.kept_count;
-        format!("news: {kept_count} rundowns kept, {waiting} still on their way, {ms} ms after the looking began")
+        format!("news: {} rundowns kept, {ms} ms after the making began", self.kept_count)
     }
 }
 
-fn note<'a>(text: Option<&'a str>, day: &str, line: &'a str) -> Option<String> {
-    let is_of_day = |kept: &&str| kept.split(' ').next() == Some(day);
-    let mut lines: Vec<&str> = text.unwrap_or_default().lines().map(str::trim).filter(is_of_day).collect();
-    if lines.contains(&line) {
-        return None;
-    }
-    lines.push(line);
-    Some(lines.iter().map(|line| format!("{line}\n")).collect())
-}
-
-/// The tried file's text with the day's unasked try noted, none where it tells of that try already; another day's lines go.
+/// The tried file's text with the day's unasked try noted, none where it tells of that try already; another day's goes.
 pub fn note_try(text: Option<&str>, day: &str) -> Option<String> {
-    note(text, day, day)
-}
-
-/// The tried file's text with a rundown noted as asked for anew that day, none where it was asked anew that day before.
-pub fn note_anew(text: Option<&str>, day: &str, topic: &str) -> Option<String> {
-    note(text, day, &format!("{day} {topic}"))
+    let is_tried = text.unwrap_or_default().lines().any(|line| line.trim() == day);
+    (!is_tried).then(|| format!("{day}\n"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::openai::refusal::Refusal;
+    use crate::ai::key::Service;
+    use crate::ai::refusal::Refusal;
 
     #[test]
     fn wanted_on_news_shelf() {
@@ -175,20 +140,6 @@ mod tests {
             Some("20261013\n"),
             "another day's lines go"
         );
-        let once = note_anew(Some("20261013\n"), day, "news");
-        assert_eq!(once.as_deref(), Some("20261013\n20261013 news\n"));
-        assert_eq!(note_anew(once.as_deref(), day, "news"), None, "a rundown once a day");
-        assert_eq!(
-            note_anew(once.as_deref(), day, "finance").as_deref(),
-            Some("20261013\n20261013 news\n20261013 finance\n"),
-            "each rundown for itself"
-        );
-        assert_eq!(note_try(once.as_deref(), day), None, "and the day's try stands noted beside them");
-        assert_eq!(
-            note_try(Some("20261013 news\n"), day).as_deref(),
-            Some("20261013 news\n20261013\n"),
-            "a rundown asked anew before the day's own try leaves that try to make"
-        );
     }
 
     #[test]
@@ -201,36 +152,31 @@ mod tests {
         assert!(schedule.is_starting, "and the start stands");
         schedule.begin_pass(Some(unasked), 0);
         assert_eq!(
-            [schedule.next_step(), schedule.next_step(), schedule.next_step(), schedule.next_step()],
-            [Step::Try(unasked), Step::Look(unasked), Step::Arm(unasked), Step::Wait],
+            [schedule.next_step(), schedule.next_step(), schedule.next_step()],
+            [Step::Try(unasked), Step::Arm(unasked), Step::Wait],
             "as it starts"
         );
         schedule.begin_pass(Some(unasked), 0);
-        assert_eq!((schedule.next_step(), schedule.next_step()), (Step::Look(unasked), Step::Arm(unasked)), "not due");
+        assert_eq!((schedule.next_step(), schedule.next_step()), (Step::Arm(unasked), Step::Wait), "not due");
         let asked = EditionRequest { is_asked: true, ..unasked };
         schedule.begin_pass(Some(asked), 0);
         assert_eq!(schedule.next_step(), Step::Try(asked));
     }
 
     #[test]
-    fn made_and_looked_lines() {
-        let result = EditionResult { kept_count: 1, waiting_count: 2, cause: None };
-        assert_eq!(result.to_made_line(7), "news: 1 rundowns kept and 2 on their way, 7 ms after the making began");
-        assert_eq!(
-            result.to_looked_line(3, 7),
-            "news: 1 rundowns kept, 3 still on their way, 7 ms after the looking began"
-        );
+    fn made_line() {
+        let result = EditionResult { kept_count: 1, cause: None };
+        assert_eq!(result.to_made_line(7), "news: 1 rundowns kept, 7 ms after the making began");
     }
 
     #[test]
     fn result_counts_and_first_cause() {
         let mut result = EditionResult::default();
-        result.add(&Ok(Outcome::Kept));
+        result.add(&Ok(()));
         result.add(&Err(Fault::Offline("asleep".into())));
-        result.add(&Ok(Outcome::Pending));
-        result.add(&Err(Fault::NoKey));
+        result.add(&Err(Fault::NoKey(Service::Claude)));
         result.add_fault(&Fault::Temporary("gone".into()));
-        assert_eq!(result, EditionResult { kept_count: 1, waiting_count: 1, cause: Some(Cause::NoNetwork) });
+        assert_eq!(result, EditionResult { kept_count: 1, cause: Some(Cause::NoNetwork) });
         let refusal = Refusal { code: "server_error".into(), message: "Later.".into() };
         let mut busy = EditionResult::default();
         busy.add(&Err(Fault::from_refusal(Some(503), &refusal)));

@@ -2,22 +2,20 @@
 
 use super::silent::Silent;
 use super::topics::{ICONS, Topic, Topics, names_language};
+use crate::ai::background;
+use crate::ai::chat::request::Location;
+use crate::ai::fault::Fault;
+use crate::ai::models::Thinking;
 use crate::base::lines::values;
 use crate::base::text::to_one_line;
 use crate::domain::cause::Cause;
 use crate::domain::paper::names::is_name;
 use crate::domain::voice::{Changes, Request, Voice};
-use crate::openai::background;
-use crate::openai::chat::request::Location;
-use crate::openai::fault::Fault;
-use crate::openai::models::Thinking;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// The transcriber's prompt for a request said.
-pub const PROMPT: &str = "A request about the sections of a daily news edition: a subject to add with its sources, its language and its length, or a section to change, switch off or delete.";
 const TASK: &str = include_str!("../../../assets/news/request.txt");
 const ICONS_MARK: &str = "{ICONS}";
 const KEPT_LABEL: &str = "The rundowns the device keeps:";

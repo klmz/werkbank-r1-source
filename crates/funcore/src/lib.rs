@@ -5,6 +5,7 @@
 
 extern crate alloc;
 
+pub mod ai;
 pub mod base;
 pub mod cell;
 pub mod codec;
@@ -18,7 +19,6 @@ pub mod hw;
 pub mod input;
 pub mod logs;
 pub mod net;
-pub mod openai;
 pub mod signal;
 pub mod storage;
 pub mod ui;

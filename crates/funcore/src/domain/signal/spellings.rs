@@ -1,7 +1,7 @@
 //! The spellings the owner keeps for Signal's dictation: words and names as they are to be written, which the speech model is given with every message said.
 
+use crate::ai::chat::request::NOTHING;
 use crate::base::text::{AND, to_listing};
-use crate::openai::chat::request::NOTHING;
 use crate::signal::to_tagged_line;
 use alloc::format;
 use alloc::string::String;

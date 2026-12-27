@@ -1,6 +1,8 @@
 //! What the owner has set.
 
 use super::news::Edition;
+use crate::ai::account::Terms;
+use crate::ai::models::{Effort, Model, Task, Thinking};
 use crate::base::language::Language;
 use crate::base::lines::{last_value, values};
 use crate::base::text::{OFF, ON, OR, parse_switch, parse_trimmed, switch_word, to_listing};
@@ -10,8 +12,6 @@ use crate::gfx::theme::{THEMES, Theme};
 use crate::hw::backlight;
 use crate::hw::sound::volume;
 use crate::logs::Logging;
-use crate::openai::account::Terms;
-use crate::openai::models::{Effort, Model, Task, Thinking};
 use alloc::format;
 use alloc::string::String;
 use core::fmt::Write;
@@ -50,7 +50,7 @@ const KEY_AUTO_UPDATE: &str = "auto_update";
 const NO_LIMIT: &str = "none";
 const SAID_AS_TEXT: &str = "text";
 const SAID_AS_VOICE: &str = "voice";
-// The most OpenAI's services may cost a month, in dollars, that the owner may set; or none.
+// The most the services may cost a month, in dollars, that the owner may set; or none.
 const LIMITS: [u16; 8] = [1, 2, 5, 10, 20, 25, 50, 100];
 const DEFAULT_LIMIT: u16 = 25;
 const HOURS_IN_A_DAY: u8 = 24;
@@ -569,7 +569,7 @@ impl Settings {
         match setting {
             // A tool switched on lets the robot read or do more.
             Setting::Tool(tool) => !next.tools.is_on(tool) || self.tools.is_on(tool),
-            // Read aloud, and written down where they are said, a conversation's words go to OpenAI.
+            // Read aloud, and written down where they are said, a conversation's words go to the services.
             Setting::SignalAloud => !next.is_signal_aloud || self.is_signal_aloud,
             Setting::SaidVoice => next.is_said_voice || !self.is_said_voice,
             // A PIN no longer kept is a secret fewer on the device.
@@ -650,8 +650,7 @@ impl Settings {
             }
             Setting::Effort(task) => {
                 let thinking = self.terms.thinking(task);
-                let efforts: alloc::vec::Vec<Effort> = thinking.efforts().collect();
-                let effort = step_among(&efforts, thinking.effort(), way)?;
+                let effort = step_among(&Effort::ALL, thinking.effort(), way)?;
                 next.terms.models[task as usize] = Thinking::new(thinking.model(), effort);
             }
             Setting::SignalWake => next.signal_wake = step_among(&SIGNAL_WAKES, self.signal_wake, way)?,
@@ -821,7 +820,7 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     // The lines of the settings the file of an earlier firmware lacks, as a new device has them.
-    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\nlimit 25\nmodel robot gpt-6.1-terra high\nmodel recollection gpt-6.1-terra high\nmodel notes gpt-6.1-terra high\nmodel news gpt-6.1-terra high\nmodel auto gpt-6.1-terra high\nmodel web gpt-6.1-terra high\nmodel bell gpt-6.1-terra high\nmodel rundowns gpt-6.1-terra high\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\n";
+    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\n";
 
     fn nearest_brightness(percent: u32) -> u8 {
         backlight::SCALE.nearest(percent)
@@ -848,7 +847,7 @@ pub(crate) mod tests {
                 auto_replies: 5,
                 auto_gap: 300,
                 auto_hourly: 60,
-                terms: Terms { models: [Thinking::new(Model::Astra, Effort::Max); Task::ALL.len()], limit: None },
+                terms: Terms { models: [Thinking::new(Model::Fable, Effort::Max); Task::ALL.len()], limit: None },
                 tools: Tools::default().with(Tool::Web, false).with(Tool::Signal, true),
                 edition: Edition { hour: None },
                 is_said_voice: true,
@@ -961,26 +960,26 @@ pub(crate) mod tests {
     #[test]
     fn features_lines() {
         let settings = Settings::parse(
-            "limit 7\nlimit 50\nlimit lots\nmodel robot gpt-6.1-sol none\nmodel news gpt-6-astra xhigh\nmodel news gpt-7 low\nmodel auto gpt-6-luna\nmodel nobody gpt-6-luna low\ntool web off\ntool signal on\ntool radio on\ntool news maybe\nnews 19\nnews 24\nrundown finance off\nrundown weather off\nsignal_said voice\nsignal_said loud\nsignal_text on\n",
+            "limit 7\nlimit 50\nlimit lots\nmodel robot gpt-6.1-sol none\nmodel robot claude-opus-5-6 low\nmodel news claude-fable-5-2 xhigh\nmodel news claude-9 low\nmodel auto claude-haiku-5-5\nmodel nobody claude-haiku-5-5 low\ntool web off\ntool signal on\ntool radio on\ntool news maybe\nnews 19\nnews 24\nrundown finance off\nrundown weather off\nsignal_said voice\nsignal_said loud\nsignal_text on\n",
         );
         assert_eq!(settings.terms.limit, Some(50), "a limit that is one of its steps");
         assert_eq!(
             (settings.terms.thinking(Task::Chat), settings.terms.thinking(Task::News)),
-            (Thinking::new(Model::Sol, Effort::Low), Thinking::new(Model::Astra, Effort::Xhigh)),
-            "a use's last model that reads, at an effort it takes, an earlier firmware's word as the model that took its place"
+            (Thinking::new(Model::Opus, Effort::Low), Thinking::new(Model::Fable, Effort::Xhigh)),
+            "a use's last model that reads, another service's passed over"
         );
         assert!(
-            settings.to_text().contains("model robot gpt-6.2-sol low\n")
-                && settings.to_text().contains("model news gpt-6.2-astra xhigh\n"),
+            settings.to_text().contains("model robot claude-opus-5-6 low\n")
+                && settings.to_text().contains("model news claude-fable-5-2 xhigh\n"),
             "and kept by that model's word"
         );
         assert_eq!(
-            Settings::parse("model robot gpt-6.2-sol medium\nmodel news gpt-6.2-astra none\n").terms.models[..4],
+            Settings::parse("model robot claude-opus-5-6 medium\nmodel news claude-fable-5-2 low\n").terms.models[..4],
             [
-                Thinking::new(Model::Sol, Effort::Medium),
+                Thinking::new(Model::Opus, Effort::Medium),
                 Thinking::STANDARD,
                 Thinking::STANDARD,
-                Thinking::new(Model::Astra, Effort::Low)
+                Thinking::new(Model::Fable, Effort::Low)
             ]
         );
         assert_eq!(settings.terms.thinking(Task::Auto), Thinking::STANDARD, "a line without its effort reads as none");
@@ -992,11 +991,11 @@ pub(crate) mod tests {
             (None, None)
         );
         assert_eq!(
-            Settings::parse("model notes gpt-6.1-sol low\nmodel translator gpt-6-astra max\n")
+            Settings::parse("model notes claude-opus-5-6 low\nmodel translator claude-fable-5-2 max\n")
                 .terms
                 .thinking(Task::Summary),
-            Thinking::new(Model::Sol, Effort::Low),
-            "an earlier firmware's notes model is the summaries', and its translator's is passed over"
+            Thinking::new(Model::Opus, Effort::Low),
+            "the notes' model is the summaries', and a use there is none of is passed over"
         );
         assert_eq!(
             ["pokedex de\npokedex nl\n", "pokedex fr\n", "pokedex\n"].map(|text| Settings::parse(text).pokedex),
@@ -1055,18 +1054,18 @@ pub(crate) mod tests {
             Settings { logging: Logging::Debug, ..stored }
         );
         assert_eq!(default.with_palette(0).merge_stored(stored).colours, [7, 0, 7, 7, 7, 7, 7]);
-        let cheap = Thinking::new(Model::Sol, Effort::Low);
+        let cheap = Thinking::new(Model::Opus, Effort::Low);
         let kept = Settings { terms: Terms { models: [cheap; Task::ALL.len()], limit: Some(5) }, ..stored };
         let session = default
             .with_value(Setting::Tool(Tool::Web), Value::Switch(false))
-            .with_value(Setting::Model(Task::Chat), Value::Model(Model::Astra));
+            .with_value(Setting::Model(Task::Chat), Value::Model(Model::Fable));
         let merged = session.merge_stored(kept);
         assert_eq!(
             (merged.tools, merged.terms.limit, merged.terms.thinking(Task::News)),
             (kept.tools.with(Tool::Web, false), Some(5), cheap),
             "a tool and a model set in the session leave the other tools, the limit and the other uses' models as kept"
         );
-        assert_eq!(merged.terms.thinking(Task::Chat).model(), Model::Astra, "and stand themselves");
+        assert_eq!(merged.terms.thinking(Task::Chat).model(), Model::Fable, "and stand themselves");
     }
 
     #[test]
@@ -1098,22 +1097,22 @@ pub(crate) mod tests {
         );
         assert_eq!(limit(Some(1)).stepped(Setting::Limit, -1), None);
         let auto = Setting::Model(Task::Auto);
-        let terms = Terms { models: [Thinking::new(Model::Terra, Effort::None); Task::ALL.len()], ..settings.terms };
-        let sol = Settings { terms, ..settings }.stepped(auto, 1).expect("a dearer model");
+        let terms = Terms { models: [Thinking::new(Model::Sonnet, Effort::Low); Task::ALL.len()], ..settings.terms };
+        let dearer = Settings { terms, ..settings }.stepped(auto, 1).expect("a dearer model");
         assert_eq!(
-            sol.terms.thinking(Task::Auto),
-            Thinking::new(Model::Sol, Effort::Low),
-            "a model that takes no effort as little as the one set thinks at the least it takes above it"
+            dearer.terms.thinking(Task::Auto),
+            Thinking::new(Model::Opus, Effort::Low),
+            "it thinks as hard as the one before it"
         );
-        assert_eq!(sol.stepped(Setting::Effort(Task::Auto), -1), None, "and that is its least");
+        assert_eq!(dearer.stepped(Setting::Effort(Task::Auto), -1), None, "and that is its least");
         assert_eq!(
             step(Setting::Effort(Task::Chat), 1).map(|next| next.terms.thinking(Task::Chat).effort()),
-            Some(Effort::Xhigh)
+            Some(Effort::High)
         );
         let cheapest = step(Setting::Model(Task::Chat), -1).expect("a cheaper model");
         assert_eq!(
             (cheapest.terms.thinking(Task::Chat).model(), cheapest.stepped(Setting::Model(Task::Chat), -1)),
-            (Model::Luna, None),
+            (Model::Haiku, None),
             "the cheapest is the first"
         );
         assert_eq!(
@@ -1161,12 +1160,12 @@ pub(crate) mod tests {
         let voiced = Settings { is_said_voice: true, is_signal_aloud: false, ..settings };
         assert!(
             !voiced.is_eased(Setting::SaidVoice, &settings) && !voiced.is_eased(Setting::SignalAloud, &settings),
-            "what sends a conversation's words to OpenAI waits for the owner's click"
+            "what sends a conversation's words to the services waits for the owner's click"
         );
         assert_eq!(
-            change("robot_model", "gpt-6.2-astra")
+            change("robot_model", "claude-fable-5-2")
                 .map(|(next, eased)| (next.terms.thinking(Task::Chat).model(), eased)),
-            Some((Model::Astra, true)),
+            Some((Model::Fable, true)),
             "a dearer model is set at once"
         );
         assert_eq!(
@@ -1227,8 +1226,8 @@ pub(crate) mod tests {
         let readout = settings.to_readout();
         assert!(
             readout.starts_with("- brightness: 40%\n")
-                && readout.contains("- robot_model: gpt-6.1-terra\n")
-                && readout.contains("- bell_reasoning: high\n")
+                && readout.contains("- robot_model: claude-sonnet-5-6\n")
+                && readout.contains("- bell_reasoning: medium\n")
                 && readout.contains("- spending_limit: 25\n")
                 && readout.contains("- tool_signal: off\n")
                 && readout.contains("- daily_news: 8\n"),

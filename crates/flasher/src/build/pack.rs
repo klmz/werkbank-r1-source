@@ -153,7 +153,7 @@ mod tests {
             (Logging::On, b"bootopt=64S3,32N2,64N2 buildvariant=user\0"),
             (Logging::Debug, b"bootopt=64S3,32N2,64N2 buildvariant=user printk.debug=1\0"),
         ] {
-            let choice = Flash { stamp: 1_792_000_000, logging, key: Some("sk-proj-Fake0Key_-9".into()) };
+            let choice = Flash { stamp: 1_792_000_000, logging, keys: vec!["sk-ant-Fake0Key_-9".into()] };
             let flashed = Unflashed::open(&ours.to_bytes()).unwrap().flashed(&choice).unwrap();
             let made = BootImage::parse(&flashed).unwrap();
             let archive = lz4_legacy::decompress(&made.ramdisk).unwrap();

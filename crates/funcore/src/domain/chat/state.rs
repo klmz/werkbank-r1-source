@@ -537,6 +537,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::key::Service;
     use crate::domain::cause::Cause;
     use crate::domain::voice::Pickup;
 
@@ -644,7 +645,7 @@ mod tests {
         assert!(state.take_look_back() && !state.take_look_back());
         assert_eq!(report(&mut state).milestones, [Milestone::Wake]);
         assert!(!state.set_thinking());
-        state.phase = Phase::Failed(Cause::NoKey);
+        state.phase = Phase::Failed(Cause::NoKey(Service::Claude));
         assert!(!state.set_idle());
     }
 

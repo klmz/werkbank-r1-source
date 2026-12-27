@@ -1,6 +1,6 @@
 # Camera
 
-The viewfinders, the pixel cam and the two rolls. The camera pipeline is in [Camera](../firmware/camera.md), decoding and playback in [Media](../firmware/media.md). The `CAMERA` menu has the same four entries in every theme: photo, video, pictures, videos. The window that scans a code, for the OpenAI key or a tunnel's config, has its own viewfinder ([Interface](interface.md#the-openai-key)).
+The viewfinders, the pixel cam and the two rolls. The camera pipeline is in [Camera](../firmware/camera.md), decoding and playback in [Media](../firmware/media.md). The `CAMERA` menu has the same four entries in every theme: photo, video, pictures, videos. The window that scans a code, for a key to a service or a tunnel's config, has its own viewfinder ([Interface](interface.md#the-api-keys)).
 
 ## Viewfinders
 
@@ -20,20 +20,20 @@ The viewfinders, the pixel cam and the two rolls. The camera pipeline is in [Cam
 
 ## Pixel cam
 
-Every saved photo is sent to `gpt-image-2.6-flare`, which redraws it as pixel art. The result is saved next to the photo as `STAMP_pixel.jpg`, 1024x1024, unchanged from the model's output. Sending starts when the photo is saved, whatever screen shows. A second photo taken in the same second is named `STAMP_1`.
+Every saved photo is sent to `gemini-nano-banana-2.1`, which redraws it as pixel art. The result is saved next to the photo as `STAMP_pixel.jpg`, 1024x1024, unchanged from the model's output. Sending starts when the photo is saved, whatever screen shows. A second photo taken in the same second is named `STAMP_1`.
 
-**Request** (`r1_funcore::openai::image`, sent by `crates/impshell/src/openai/image.rs`): a multipart form posted to `/v1/images/edits` with the key as bearer token. Fields: `model`, `prompt` (`crates/funcore/assets/magic/prompt.txt`), `size` `1024x1024`, `quality` `medium`, `output_format` `jpeg`, `output_compression` `90`, and `image[]`, the photo at 1024x1024 ([Camera](../firmware/camera.md#photo)).
+**Request** (`image::photo_request` in `r1_funcore::ai::image`, sent by `crates/impshell/src/ai/image.rs`): JSON with the prompt (`crates/funcore/assets/magic/prompt.txt`), the photo at 1024x1024 in base64 ([Camera](../firmware/camera.md#photo)), a square JPEG of 1K asked for, and `store` false.
 
 The prompt asks for the scene as a 16-bit-era adventure game artist would draw it. It must keep every main object with its position and material, the place, the time of day and the light, and add nothing. Style: bold shapes, square pixels as if drawn at about 128x128, flat colour, dark outlines, dithering only for gradients, no text, no frame. Palette: 16 to 24 colours, warm, cozy and vibrant, keeping the scene as bright or dark as it is.
 
-**Response**: JSON with the picture in base64 at `data[0].b64_json`. Token counts are read by full path (`usage.input_tokens_details.text_tokens`, `usage.input_tokens_details.image_tokens`, `usage.output_tokens`), because `text_tokens` and `image_tokens` appear twice. A picture that does not start as a JPEG is discarded. A photo costs 426 text and 1024 image tokens in, 439 out: 2.35 cents ([OpenAI](openai.md#prices)).
+**Response**: JSON whose last image among what the model put out is the picture (`image::parse_answer`). One that does not start as a JPEG is discarded; words the model gives in its place are logged. A photo costs about three and a half cents ([Services](services.md#prices)).
 
 **Threads** (`crates/impshell/src/magic.rs`): three `magic` threads at the lowest priority, idle until a photo waits.
 
 1. The darkroom saves the photo, then makes the 1024x1024 copy and hands it over. The copy is kept as `.r1metal/magic/STAMP.jpg` until the pixel art is saved.
 2. A photo just taken is sent whatever screen shows. A photo found waiting is sent only while the photo viewfinder or a roll shows.
 3. Before the network is requested, the thread checks that the photo exists and has no pixel art, or that new art was requested (`magic::is_needless`); that the data partition has room for the result (`magic::has_room`); and that a key exists.
-4. The thread takes a network hold (`Hold`), or keeps the previous photo's. Photos sent together or in sequence share one stay (`Stay`) and its open connections ([OpenAI](openai.md#account)). It sends the form and waits. The model works for about 11 s before it answers (`magic::DRAW_TIME_NS`), so the connection allows 120 s per read.
+4. The thread takes a network hold (`Hold`), or keeps the previous photo's. Photos sent together or in sequence share one stay (`Stay`) and its open connections ([Services](services.md#account)). It sends the request and waits. The model works for about 11 s before it answers (`magic::DRAW_TIME_NS`), so the connection allows 120 s per read.
 5. Once the response is read, the thread releases the network before saving anything, unless another photo is due. It parses the response, books the cost in the ledger, saves the art, checks that the photo still exists (`magic::is_gone`), deleting the art again if not, and deletes the copy.
 
 At most three photos are with the model at once (`magic::MAX_PARALLEL`): the service's lowest tier accepts 20 pictures per minute, and at 11 s each, three stay below that.
@@ -43,9 +43,9 @@ At most three photos are with the model at once (`magic::MAX_PARALLEL`): the ser
 | Art saved | done | the progress row fills, the robot jumps with a grin |
 | Photo deleted or already has art | the copy is deleted | nothing |
 | Photo deleted while the model drew it | the art just saved and the copy are deleted, and a roll that listed the art meanwhile lists anew (`magic::Outcome::Withdrawn`); the tokens are booked | nothing |
-| Refused for good (`moderation_blocked`), or status 200 without a picture | not sent again, the copy is deleted; the tokens a 200 counted are booked | `PIXELS REFUSED` |
+| Refused for good (status 400), or status 200 without a picture | not sent again, the copy is deleted; the tokens a 200 counted are booked | `PIXELS REFUSED` |
 | No network | nothing more is sent until a photo screen opens again | `NO NETWORK` |
-| No key | the same | `NO OPENAI KEY` |
+| No key | the same | `NO GEMINI KEY` |
 | Any other failure | this photo waits until a photo screen opens or new art is requested; other photos continue | `NO PIXELS` |
 
 `magic::State::take_outcome` takes how the redraw ended, kept, not needed or the `Fault` it came to. A response without art is refused when the service blocks the photo or answered 200 without it (`image::Error::to_fault`); a network lost mid-request, or a 429 or 5xx, counts as "any other failure". A redraw that is done (`magic::is_done`: saved, not needed, or refused) is not retried, and its copy is deleted.

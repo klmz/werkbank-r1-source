@@ -1,12 +1,12 @@
+use crate::ai::{self, Account};
 use crate::log;
-use crate::openai::{self, Account};
 use crate::sound::Memo;
 use crate::sync::Board;
 use crate::sys;
 use crate::wifi::radio::NetworkDown;
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::transcript::{self, Subject};
 use r1_funcore::domain::voice::{self, Action, Bid, Hold, Phase, Query, Step, Voice};
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::transcript::{self, Subject};
 use r1_funcore::storage::SaveFault;
 use std::ffi::CStr;
 use std::io;
@@ -60,20 +60,19 @@ impl<J: Worker> Shared<J> {
         self.board.tell(|state| state.fail(fault));
     }
 
-    /// The words a job is asked in: those typed, or those the speech model writes down of what was said, as `subject` under its prompt, handed to `on_words` as they come where it is given; `unwritten` begins the log line of a recording that is not written down.
+    /// The words a job is asked in: those typed, or those the speech model writes down of what was said, as `subject`, the words of `vocabulary` as they are written there; `unwritten` begins the log line of a recording that is not written down.
     pub fn write_down(
         &self,
         query: Query,
         down: &NetworkDown,
-        (subject, prompt): (Subject, &str),
+        (subject, vocabulary): (Subject, &[String]),
         unwritten: &str,
-        on_words: Option<&mut dyn FnMut(&str)>,
     ) -> Result<String, Fault> {
         match query {
             Query::Text(words) => Ok(words),
             Query::Voice { sound, seconds } => {
                 self.board.tell(Voice::begin_writing);
-                openai::transcript::transcribe(&self.account, down, (&sound, seconds), (subject, prompt, &[]), on_words)
+                ai::transcript::transcribe(&self.account, down, (&sound, seconds), (subject, vocabulary))
                     .inspect_err(|fault| log!("{unwritten}: {fault}"))
             }
         }
@@ -223,7 +222,7 @@ fn work<J: Worker>(shared: &Shared<J>) -> ! {
 fn take_stay<J: Worker>(shared: &Shared<J>, needs_key: bool) -> Result<J::Stay, Fault> {
     let stay = shared.job.stay(shared, needs_key).inspect_err(|fault| log!("{}: {fault}", J::NAME))?;
     if shared.board.lock().should_connect_ahead() {
-        openai::transcript::prepare(&shared.account, (J::DOWN)(&stay));
+        ai::transcript::prepare(&shared.account, (J::DOWN)(&stay));
     }
     Ok(stay)
 }
@@ -336,6 +335,7 @@ mod tests {
     use crate::sync::tests::wait_until;
     use crate::sys::lock;
     use crate::wifi::radio::tests::up;
+    use r1_funcore::ai::key::Service;
     use r1_funcore::domain::cause::Cause;
     use r1_funcore::domain::pokedex::state::Lookup;
     use std::sync::Mutex;
@@ -389,7 +389,7 @@ mod tests {
                 return Err(Fault::Offline("no network".into()));
             }
             if needs_key && self.is_keyless {
-                return Err(Fault::NoKey);
+                return Err(Fault::NoKey(Service::Gemini));
             }
             let down = up();
             lock(&self.downs).push(down.clone());
@@ -416,8 +416,7 @@ mod tests {
 
     fn text_then_recording(is_keyless: bool, count: usize) -> Vec<&'static str> {
         let (events, (gate, receiver)) = (Events::default(), mpsc::channel());
-        let part =
-            Part::spawn(Tokens::new(&events, is_keyless, receiver), true, crate::openai::tests::unusable()).unwrap();
+        let part = Part::spawn(Tokens::new(&events, is_keyless, receiver), true, crate::ai::tests::unusable()).unwrap();
         part.ask(vec![Bid::Text("mew".into())]);
         assert_eq!(wait_events(&events, 1), ["keyless taken"], "a name typed holds the network without the key");
         part.shared.board.lock().begin_recording(true, sys::monotonic_ns());
@@ -448,7 +447,7 @@ mod tests {
     fn refused_stay_asked_once() {
         let (events, (_gate, receiver)) = (Events::default(), mpsc::channel());
         let job = Tokens { is_offline: true, ..Tokens::new(&events, false, receiver) };
-        let part = Part::spawn(job, true, crate::openai::tests::unusable()).unwrap();
+        let part = Part::spawn(job, true, crate::ai::tests::unusable()).unwrap();
         part.ask(vec![Bid::Text("mew".into())]);
         wait_events(&events, 1);
         wait_until(|| part.is_off());
@@ -460,7 +459,7 @@ mod tests {
     fn stay_let_go_in_turn_taken_anew() {
         let (events, (gate, receiver)) = (Events::default(), mpsc::channel());
         let job = Tokens { is_releasing: true, ..Tokens::new(&events, false, receiver) };
-        let part = Part::spawn(job, true, crate::openai::tests::unusable()).unwrap();
+        let part = Part::spawn(job, true, crate::ai::tests::unusable()).unwrap();
         part.ask(vec![Bid::Text("mew".into())]);
         assert_eq!(
             wait_events(&events, 2),
@@ -483,7 +482,7 @@ mod tests {
         let (events, (gate, receiver)) = (Events::default(), mpsc::channel());
         let job = Tokens::new(&events, false, receiver);
         let downs = Arc::clone(&job.downs);
-        let part = Part::spawn(job, true, crate::openai::tests::unusable()).unwrap();
+        let part = Part::spawn(job, true, crate::ai::tests::unusable()).unwrap();
         part.ask(vec![Bid::Text("mew".into())]);
         assert_eq!(wait_events(&events, 1), ["keyless taken"]);
         part.ask(vec![Bid::Text("mewtwo".into())]);
@@ -503,7 +502,7 @@ mod tests {
         let (events, (_gate, receiver)) = (Events::default(), mpsc::channel());
         let job = Tokens::new(&events, false, receiver);
         let downs = Arc::clone(&job.downs);
-        let part = Part::spawn(job, true, crate::openai::tests::unusable()).unwrap();
+        let part = Part::spawn(job, true, crate::ai::tests::unusable()).unwrap();
         part.shared.board.lock().begin_recording(true, sys::monotonic_ns());
         part.shared.board.notify();
         assert_eq!(

@@ -56,8 +56,8 @@ pub const CHAT: &str = "chat";
 pub const CHAT_TALK: &str = "chat/talk";
 pub const CHAT_DAYS: &str = "chat/days";
 pub const CHAT_PRIVATE: &str = ".r1metal/chat";
-/// The directory of the key to OpenAI's services and of the ledger of what they were paid.
-pub const OPENAI: &str = ".r1metal/openai";
+/// The directory of the keys to the services and of the ledger of what they were paid.
+pub const AI: &str = ".r1metal/ai";
 /// The directory of what the interface keeps: the settings, the stamp of the flash they took, the bell, the rundowns and the spellings.
 pub const INTERFACE: &str = ".r1metal/interface";
 /// The directories made on every mount of the partition.

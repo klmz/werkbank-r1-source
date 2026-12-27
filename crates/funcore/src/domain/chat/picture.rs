@@ -1,6 +1,7 @@
 //! A picture the robot shows: drawn by the image model or taken from the web, kept beside the day's words, and the errand of its call, one effect a step.
 
 use super::transcript::{EntryKind, Origin, Pictured};
+use crate::ai::fault::Fault;
 use crate::base::json::{text_at, unescape};
 use crate::base::markup::{Piece, Pieces, attribute};
 use crate::base::time::stamp::to_stamp;
@@ -8,13 +9,12 @@ use crate::codec::http::Target;
 use crate::domain::pictures::drawn_form;
 use crate::domain::voice::Phase;
 use crate::net::fetch::{self, Fetched, MAX_HOPS};
-use crate::openai::fault::Fault;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 // The tool's function declaration.
-pub(super) const FUNCTION: &str = r#"{"type":"function","name":"show_picture","description":"Show the user a picture in the conversation, under your reply, where a picture answers what they ask better than words: how something looks, a riddle in a picture, a drawing they ask for. Give exactly one of the two and null for the other. prompt has the image model draw it: say in full what the picture shows, its style and any words in it; use it for what you make up. url takes it from the web: the https address of a JPEG or PNG file, or of a page, whose own picture (the one it shows where it is shared) is taken; use it for what is real, a person, a place, a product, a work, from a page your web search found. The answer says whether it shows; where it does not, take another address or draw it. A drawing takes a while and the user pays for each: one a request unless they ask for more. The picture is shown and never read aloud: say in a sentence what it shows.","strict":true,"parameters":{"type":"object","properties":{"prompt":{"type":["string","null"]},"url":{"type":["string","null"]}},"required":["prompt","url"],"additionalProperties":false}}"#;
+pub(super) const FUNCTION: &str = r#"{"name":"show_picture","description":"Show the user a picture in the conversation, under your reply, where a picture answers what they ask better than words: how something looks, a riddle in a picture, a drawing they ask for. Give exactly one of the two and null for the other. prompt has the image model draw it: say in full what the picture shows, its style and any words in it; use it for what you make up. url takes it from the web: the https address of a JPEG or PNG file, or of a page, whose own picture (the one it shows where it is shared) is taken; use it for what is real, a person, a place, a product, a work, from a page your web search found. The answer says whether it shows; where it does not, take another address or draw it. A drawing takes a while and the user pays for each: one a request unless they ask for more. The picture is shown and never read aloud: say in a sentence what it shows.","input_schema":{"type":"object","properties":{"prompt":{"type":["string","null"]},"url":{"type":["string","null"]}},"required":["prompt","url"],"additionalProperties":false}}"#;
 /// The headers of a fetch that asks for a picture, or for the page that names one.
 pub const HEADERS: [(&str, &str); 4] = fetch::headers("image/jpeg, image/png;q=0.9, text/html;q=0.8, */*;q=0.1");
 const META: &str = "meta";
@@ -141,7 +141,7 @@ fn to_fault_answer(fault: &Fault) -> String {
     match fault {
         Fault::Limit => String::from("The month's spending limit is reached, so nothing is drawn: say so."),
         Fault::Refused(_) => String::from("The image model refuses to draw that: say so, or ask for another picture."),
-        Fault::NoKey | Fault::Offline(_) | Fault::Temporary(_) => {
+        Fault::NoKey(_) | Fault::Offline(_) | Fault::Temporary(_) => {
             format!("The picture could not be drawn this time: {fault}.")
         }
     }

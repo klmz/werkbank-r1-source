@@ -1,8 +1,8 @@
 //! A voice job: what its threads and the main loop share.
 
 use super::cause::Cause;
+use crate::ai::fault::{Ending, Fault};
 use crate::base::time::NANOS_PER_SECOND;
-use crate::openai::fault::{Ending, Fault};
 use crate::storage::SaveFault;
 use alloc::collections::VecDeque;
 use alloc::format;
@@ -488,7 +488,7 @@ impl<S, C> Voice<Request<S, C>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::openai::refusal::Refusal;
+    use crate::ai::refusal::Refusal;
     use alloc::vec;
 
     #[derive(Default)]

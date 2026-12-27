@@ -1,7 +1,8 @@
-use crate::openai::Account;
+use crate::ai::Account;
 use crate::storage::Data;
 use crate::{clock, log, sys};
 
+use r1_funcore::ai::ledger::SummaryKind;
 use r1_funcore::domain::chat::read;
 use r1_funcore::domain::chat::recall::{self, Paper};
 use r1_funcore::domain::chat::tools::{ReadTarget, Readout};
@@ -9,7 +10,6 @@ use r1_funcore::domain::cost::to_figures;
 use r1_funcore::domain::device;
 use r1_funcore::domain::memos;
 use r1_funcore::domain::settings::Settings;
-use r1_funcore::openai::ledger::SummaryKind;
 use r1_funcore::storage::NEWS;
 use r1_funcore::storage::paths::Listed;
 
@@ -61,7 +61,7 @@ fn edition(data: &Data, day: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use r1_funcore::openai::chat::request::NOTHING;
+    use r1_funcore::ai::chat::request::NOTHING;
 
     #[test]
     fn unreadable_and_readout_targets() {

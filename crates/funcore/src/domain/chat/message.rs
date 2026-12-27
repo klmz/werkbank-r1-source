@@ -2,9 +2,9 @@
 
 use super::InputKind;
 use super::transcript::EntryKind;
+use crate::ai::chat::request::user_message;
 use crate::base::time::Moment;
 use crate::domain::camera::Shot;
-use crate::openai::chat::request::user_message;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;

@@ -1,8 +1,13 @@
 use super::{Robot, files, hue, read};
-use crate::openai::chat::Conversation;
+use crate::ai::chat::Conversation;
 use crate::voiced::{ChoreRunner, ReadyCheck, Shared, Worker};
 use crate::wifi::radio::{Hold, NetworkDown};
 use crate::{clock, log, sys, timekeeper};
+use r1_funcore::ai::chat::answer::{Answer, Call};
+use r1_funcore::ai::chat::request::{Location, build_tools, function_output, user_message};
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
+use r1_funcore::ai::transcript::Subject;
 use r1_funcore::base::time::Moment;
 use r1_funcore::domain::chat::calls::{self, Effect, Step};
 use r1_funcore::domain::chat::instructions::{self, Instructions};
@@ -11,14 +16,10 @@ use r1_funcore::domain::chat::state::{Input, Store, Turns, to_kind};
 use r1_funcore::domain::chat::thread::{RobotState, Shown, Thread};
 use r1_funcore::domain::chat::tools::{self, Asked, MemoryCall, UNKNOWN};
 use r1_funcore::domain::chat::transcript::{Entry, EntryKind};
-use r1_funcore::domain::chat::{InputKind, MET_LINE, message, recall};
+use r1_funcore::domain::chat::{MET_LINE, message, recall};
 use r1_funcore::domain::settings::{Settings, Tool};
 use r1_funcore::domain::signal::robot::Reply as Answered;
 use r1_funcore::domain::voice::Query;
-use r1_funcore::openai::chat::answer::{Answer, Call};
-use r1_funcore::openai::chat::request::{Location, build_tools, function_output, user_message};
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::transcript::Subject;
 use std::ffi::CStr;
 
 impl Worker for Robot {
@@ -32,8 +33,8 @@ impl Worker for Robot {
     const DOWN: fn(&(Conversation, Hold)) -> &NetworkDown = |(_, hold)| hold.down();
 
     fn stay(&self, shared: &Shared<Robot>, _: bool) -> Result<(Conversation, Hold), Fault> {
-        let hold = shared.account.hold()?;
-        let mut conversation = Conversation::new(&shared.account, hold.down());
+        let hold = shared.account.hold(Service::Claude)?;
+        let conversation = Conversation::new(&shared.account, hold.down());
         if shared.board.lock().should_connect_ahead() {
             conversation.prepare();
         }
@@ -92,25 +93,12 @@ impl Shared<Robot> {
         })
     }
 
-    // A message's words: those typed, or those said as the speech model writes them down, shown as they come; none where they could not be written down.
+    // A message's words: those typed, or those said as the speech model writes them down; none where they could not be written down.
     fn write_message(&self, query: Query, down: &NetworkDown) -> Option<String> {
-        let prompt = self.read_store(|store| instructions::to_speech_prompt(&store.memory));
-        let time = Moment::from_seconds(clock::local()).to_time_text();
-        let mut words = String::new();
-        let mut on_words = |text: &str| {
-            words.push_str(text);
-            self.set_current(Some(Entry {
-                kind: EntryKind::User(InputKind::Voice),
-                time: time.clone(),
-                text: words.clone(),
-            }));
-        };
-        let subject = (Subject::Conversation, prompt.as_str());
-        self.write_down(query, down, subject, "chat: what was said is not written down", Some(&mut on_words))
-            .inspect_err(|fault| {
-                self.fail(fault);
-                self.set_current(None);
-            })
+        let vocabulary = self.read_store(|store| instructions::to_vocabulary(&store.memory));
+        let subject = (Subject::Conversation, &vocabulary[..]);
+        self.write_down(query, down, subject, "chat: what was said is not written down")
+            .inspect_err(|fault| self.fail(fault))
             .ok()
     }
 
@@ -118,7 +106,7 @@ impl Shared<Robot> {
         &self,
         instructions: &mut Option<Instructions>,
         inputs: Vec<Input>,
-        (conversation, down): (&mut Conversation, &NetworkDown),
+        (conversation, down): (&Conversation, &NetworkDown),
     ) {
         let place = timekeeper::read_location(&self.job.data);
         let city = place.as_ref().map(|place| place.city.as_str());
@@ -206,7 +194,7 @@ impl Shared<Robot> {
     fn answer(
         &self,
         instructions: &mut Option<Instructions>,
-        (conversation, down): (&mut Conversation, &NetworkDown),
+        (conversation, down): (&Conversation, &NetworkDown),
         (place, shown): (Option<&Location>, &[Shown]),
     ) {
         self.board.lock().job.begin_answer();
@@ -237,8 +225,8 @@ impl Shared<Robot> {
                 Ok(answer) => answer,
                 Err(fault) => break Err(fault),
             };
-            for item in &answer.output {
-                reply.note_item(self.add_item(item.clone()));
+            if let Some(item) = answer.to_item() {
+                reply.note_item(self.add_item(item));
             }
             if reply.take_folded() {
                 instructions::mark_stale(instructions);

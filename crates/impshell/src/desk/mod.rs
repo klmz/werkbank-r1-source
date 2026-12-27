@@ -9,7 +9,7 @@ use crate::sync::Board;
 use crate::sys;
 use crate::wifi::radio::{NetworkDown, Online};
 use r1_funcore::domain::desk::{
-    Access, DIRECTORY, FILE, FORGOTTEN_LINE, Fault, Found, Look, Next, Order, Piece, Place, Report, State, Task,
+    Access, DIRECTORY, FILE, FORGOTTEN_LINE, Fault, Found, Look, Next, Order, Pairing, Place, Report, State, Task,
     check_answer, pairing_call,
 };
 use r1_funcore::net::call::Call;
@@ -54,15 +54,9 @@ impl Worker {
         look.read(&answers).ok_or(Fault::NoAnswer)
     }
 
-    fn keep(&self, piece: Piece) -> Result<Access, Fault> {
-        let kept = self.board.lock().access();
-        let access = match piece {
-            Piece::Pairing { door, code } => {
-                let call = pairing_call(&door, &code).ok_or(Fault::NoAnswer)?;
-                kept.with_pairing(&door, &self.ask_alone(&call)?).ok_or(Fault::NoAnswer)?
-            }
-            Piece::Voice(key) => kept.with_voice(key),
-        };
+    fn keep(&self, Pairing { door, code }: Pairing) -> Result<Access, Fault> {
+        let call = pairing_call(&door, &code).ok_or(Fault::NoAnswer)?;
+        let access = Access::from_pairing(&door, &self.ask_alone(&call)?).ok_or(Fault::NoAnswer)?;
         self.data.put(DIRECTORY, FILE, access.to_text().as_bytes()).map_err(|e| {
             log!("desk: keeping what was handed over: {e}");
             Fault::NoAnswer
@@ -83,8 +77,8 @@ impl Worker {
                 let access = read_access(&self.data);
                 self.board.lock().end_read(access);
             }
-            Task::Keep(piece) => {
-                let result = log_fault(self.keep(piece));
+            Task::Keep(pairing) => {
+                let result = log_fault(self.keep(pairing));
                 self.board.lock().end_keep(result);
             }
             Task::Forget => {
@@ -211,7 +205,7 @@ mod tests {
         let (door, down) = (format!("https://{}:{}/r1", target.host, target.port), up());
         let paired = worker.ask(&pairing_call(&door, "wbp_x").unwrap(), &down).unwrap();
         let mut state = State::default();
-        state.end_read(Access::default().with_pairing(&door, &paired).unwrap());
+        state.end_read(Access::from_pairing(&door, &paired).unwrap());
         state.want(Some(Place::Projects));
         let Next::Do(Task::Look(look)) = state.next(0) else { panic!("what shows is asked for") };
         for _ in 0..2 {
@@ -232,13 +226,13 @@ mod tests {
     fn kept_read_and_forgotten() {
         let root = root("kept");
         let data = Data::with_root(&root);
-        let access = Access::default().with_pairing("https://desk.example.org/r1", token().as_bytes()).unwrap();
+        let access = Access::from_pairing("https://desk.example.org/r1", token().as_bytes()).unwrap();
         data.put(DIRECTORY, FILE, access.to_text().as_bytes()).unwrap();
         let desk = Desk::start(data, without_networks().online()).unwrap();
-        let key = format!("sk_{}", "a".repeat(48));
-        desk.ask(Order::Keep(Piece::parse(&key).unwrap()));
         let file = root.join(DIRECTORY).join(FILE);
-        wait_until(|| std::fs::read_to_string(&file).is_ok_and(|text| text.contains(&key) && text.contains("wbr_")));
+        let mut epoll = crate::sys::Epoll::with_fd(desk.fd());
+        assert_eq!(epoll.wait(Some(std::time::Duration::from_secs(10))).unwrap(), vec![7], "it tells what it read");
+        assert!(std::fs::read_to_string(&file).unwrap().contains("wbr_"));
         desk.ask(Order::Forget);
         wait_until(|| !file.exists());
         drop(desk);

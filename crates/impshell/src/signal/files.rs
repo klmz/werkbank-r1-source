@@ -1,9 +1,9 @@
+use crate::ai::Account;
 use crate::log;
-use crate::openai::Account;
 use crate::storage::settings::Uses;
 use crate::storage::{Data, logs};
+use r1_funcore::ai::ledger;
 use r1_funcore::domain::uses::SIGNAL_USE;
-use r1_funcore::openai::ledger;
 use r1_funcore::signal::attachment::{ATTACHMENTS, unheld};
 use r1_funcore::signal::device::{DIRECTORY, Device, FOLDERS, File, LinkState, to_removed, to_unforgotten_line};
 use r1_funcore::storage::paths::{Listed, split_folder};
@@ -98,10 +98,10 @@ mod tests {
     use super::*;
     use crate::storage::scratch;
     use crate::wifi::radio::tests::without_networks;
+    use r1_funcore::ai::ledger::{Entry, Kind, Ledger};
     use r1_funcore::domain::uses;
-    use r1_funcore::openai::ledger::{Entry, Kind, Ledger};
     use r1_funcore::signal::device::{CONVERSATIONS, SENDER_KEYS, SESSIONS};
-    use r1_funcore::storage::OPENAI;
+    use r1_funcore::storage::AI;
     use std::fs;
     use std::path::Path;
 
@@ -123,7 +123,7 @@ mod tests {
         data.append(uses::DIRECTORY, uses::FILE, b"1767225600 signal\n1767225700 photo\n").unwrap();
         let mut ledger = Ledger::default();
         ledger.add(2026, 10, Entry::one(Kind::Auto), 2_000);
-        data.put(OPENAI, ledger::FILE, ledger.to_text().as_bytes()).unwrap();
+        data.put(AI, ledger::FILE, ledger.to_text().as_bytes()).unwrap();
         data
     }
 
@@ -149,7 +149,7 @@ mod tests {
         assert!(!root.join(ATTACHMENTS).exists(), "nor the plaintexts of the attachments");
         assert!(matches!(read(&data).unwrap(), LinkState::Unlinked));
         assert_eq!(fs::read_to_string(root.join(uses::DIRECTORY).join(uses::FILE)).unwrap(), "1767225700 photo\n");
-        let ledger = Ledger::parse(&fs::read_to_string(root.join(OPENAI).join(ledger::FILE)).unwrap());
+        let ledger = Ledger::parse(&fs::read_to_string(root.join(AI).join(ledger::FILE)).unwrap());
         let mut expected = Ledger::default();
         expected.add(2026, 10, Entry::one(Kind::Auto), 2_000);
         expected.forget(&ledger::SIGNAL);
@@ -166,7 +166,7 @@ mod tests {
         forget(&data, &traces(&data, Uses::closed()));
         assert_eq!(file_names(&root), ["account"], "the uses could not be forgotten: the rest went all the same");
         assert_eq!(fs::read(root.join(DIRECTORY).join("account")).unwrap(), b"", "an account file without an account");
-        let ledger = Ledger::parse(&fs::read_to_string(root.join(OPENAI).join(ledger::FILE)).unwrap());
+        let ledger = Ledger::parse(&fs::read_to_string(root.join(AI).join(ledger::FILE)).unwrap());
         assert!(!ledger.clone().forget(&ledger::SIGNAL), "the ledger was forgotten after the failure");
         assert!(matches!(read(&data).unwrap(), LinkState::Leftovers), "a start finds what is left");
         let keeper = crate::storage::settings::Keeper::start(data.clone(), None).unwrap();

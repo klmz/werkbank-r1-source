@@ -2,10 +2,8 @@
 
 use super::Edition;
 use super::editor::EditionResult;
-use super::rundowns::Rundowns;
 use super::silent::Silent;
 use super::topics::Topics;
-use crate::base::handoff::Loan;
 use crate::domain::cause::Cause;
 use crate::gfx::palette::Roles;
 use alloc::string::String;
@@ -66,8 +64,6 @@ pub struct State {
     pub writing_day: Option<String>,
     /// The page colours.
     pub roles: Roles,
-    /// The pending rundowns, on loan while their file is written.
-    pub pending: Loan<Rundowns>,
     pub report: Report,
 }
 
@@ -144,12 +140,11 @@ impl State {
         is_waiting
     }
 
-    /// Ends the making, with the day whose rundowns the model still writes.
-    pub fn end(&mut self, result: &EditionResult, writing_day: Option<String>) {
+    /// Ends the making.
+    pub fn end(&mut self, result: &EditionResult) {
         self.is_working = false;
         self.has_radio = false;
-        self.gathering_day = None;
-        self.writing_day = writing_day;
+        (self.gathering_day, self.writing_day) = (None, None);
         self.report.kept_count += result.kept_count;
         self.report.cause = result.cause.or(self.report.cause);
     }
@@ -175,6 +170,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::key::Service;
 
     #[test]
     fn radio_grant() {
@@ -185,21 +181,18 @@ mod tests {
         assert!(state.grant_radio() && !state.grant_radio() && state.has_radio);
         state.gathering_day = Some("20261013".into());
         state.report.has_changed = true;
-        state.end(&EditionResult { kept_count: 1, ..EditionResult::default() }, None);
+        state.end(&EditionResult { kept_count: 1, ..EditionResult::default() });
         assert_eq!((state.is_off(), state.has_radio, state.gathering_day.clone()), (true, false, None));
         assert_eq!(state.take_report(), Report { has_changed: true, kept_count: 1, ..Report::default() });
-        state.begin();
-        state.end(&EditionResult::default(), Some("20261014".into()));
-        assert_eq!(state.writing_day.as_deref(), Some("20261014"));
     }
 
     #[test]
     fn latest_cause() {
         let mut state = State::default();
-        state.end(&EditionResult { kept_count: 1, cause: Some(Cause::Refused), ..EditionResult::default() }, None);
-        state.end(&EditionResult { kept_count: 2, cause: Some(Cause::NoKey), ..EditionResult::default() }, None);
-        state.end(&EditionResult::default(), None);
-        assert_eq!((state.report.kept_count, state.report.cause), (3, Some(Cause::NoKey)));
+        state.end(&EditionResult { kept_count: 1, cause: Some(Cause::Refused) });
+        state.end(&EditionResult { kept_count: 2, cause: Some(Cause::NoKey(Service::Claude)) });
+        state.end(&EditionResult::default());
+        assert_eq!((state.report.kept_count, state.report.cause), (3, Some(Cause::NoKey(Service::Claude))));
     }
 
     #[test]

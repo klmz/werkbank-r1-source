@@ -37,11 +37,6 @@ fn query_codes(language: Language) -> String {
     }
 }
 
-/// The transcriber's prompt for a name said in `language`.
-pub fn prompt(language: Language) -> String {
-    format!("The name of a Pokémon, as the Pokédex writes it in {}.", language.english_name())
-}
-
 // The body of the query of every Pokémon's names in `language`, and in English.
 fn names_body(language: Language) -> String {
     format!("{{\"query\":\"{}\",\"variables\":{{\"languages\":{}}}}}", escape(NAMES_QUERY), query_codes(language))
@@ -135,11 +130,6 @@ mod tests {
             ["User-Agent", "Accept", "Accept-Encoding", "Connection", "Content-Type"]
         );
         assert_eq!((QUERY_HEADERS[1].1, QUERY_HEADERS[4].1), (JSON, JSON));
-    }
-
-    #[test]
-    fn prompt_names_the_language() {
-        assert_eq!(prompt(Language::French), "The name of a Pokémon, as the Pokédex writes it in French.");
     }
 
     #[test]

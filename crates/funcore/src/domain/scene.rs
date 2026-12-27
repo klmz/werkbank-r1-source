@@ -87,7 +87,7 @@ pub(crate) const CHECKING: &str = "CHECKING";
 pub(crate) const KEEPING: &str = "KEEPING";
 pub(crate) const OPEN: &str = "OPEN";
 
-/// What the window that scans a code takes by it: the key to OpenAI's services, a tunnel's config, the connection to Home Assistant, or the pairing with werkbank.
+/// What the window that scans a code takes by it: the keys to the services, a tunnel's config, the connection to Home Assistant, or the pairing with werkbank.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scan {
     Key,

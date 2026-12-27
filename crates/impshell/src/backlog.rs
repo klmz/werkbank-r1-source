@@ -60,9 +60,9 @@ mod tests {
     use super::*;
     use crate::sys::Epoll;
     use crate::wifi::radio::tests::{hold, without_networks};
+    use r1_funcore::ai::ledger::SummaryKind;
     use r1_funcore::domain::scribe::Entry;
     use r1_funcore::domain::scribe::state::{Model, State};
-    use r1_funcore::openai::ledger::SummaryKind;
     use std::cell::Cell;
     use std::sync::Arc;
     use std::thread;

@@ -2,11 +2,11 @@
 
 use super::backlog::{Backlog, Holder};
 use super::cause::Cause;
+use crate::ai::fault::Fault;
+use crate::ai::models::image;
+use crate::ai::request::Step;
 use crate::base::time::{NANOS_PER_SECOND, SECONDS_PER_MINUTE};
 use crate::hw::camera::develop;
-use crate::openai::fault::Fault;
-use crate::openai::models::image;
-use crate::openai::request::Step;
 use crate::storage::{Files, PICTURE_EXTENSION, PICTURES};
 use alloc::format;
 use alloc::string::String;
@@ -208,7 +208,7 @@ pub fn to_failure_line(photo: &str, fault: &Fault, timings: &Timings) -> String 
     let times = timings.to_log_text();
     match fault {
         Fault::Refused(reason) => format!("magic: {photo}: not redrawn and not asked for again, {reason}; {times}"),
-        Fault::NoKey | Fault::Limit => format!("magic: {photo}: {fault}"),
+        Fault::NoKey(_) | Fault::Limit => format!("magic: {photo}: {fault}"),
         Fault::Offline(_) | Fault::Temporary(_) => format!("magic: {photo}: not redrawn this time: {fault}; {times}"),
     }
 }
@@ -401,9 +401,10 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::key::Service;
+    use crate::ai::models::TIMEOUT;
+    use crate::ai::models::image::SIDE;
     use crate::domain::backlog::Status;
-    use crate::openai::models::TIMEOUT;
-    use crate::openai::models::image::SIDE;
     use crate::storage::tests::{Disk, Refused};
     use alloc::vec;
 
@@ -470,10 +471,10 @@ mod tests {
         );
         state.backlog.is_stalled = false;
         assert_eq!(take_next(&mut state, SECOND).as_deref(), Some("f"));
-        state.take_outcome("f", &Err(Fault::NoKey));
+        state.take_outcome("f", &Err(Fault::NoKey(Service::Claude)));
         assert_eq!(
             (state.report.cause, state.backlog.is_stalled),
-            (Some(Cause::NoKey), true),
+            (Some(Cause::NoKey(Service::Claude)), true),
             "nor is anything tried without a key"
         );
     }
@@ -609,14 +610,19 @@ mod tests {
         );
         assert!(has_room(1000, 1000) && !has_room(999, 1000));
         let reasons = || {
-            [Fault::NoKey, Fault::Offline("asleep".into()), Fault::Refused("no".into()), Fault::Temporary("x".into())]
+            [
+                Fault::NoKey(Service::Claude),
+                Fault::Offline("asleep".into()),
+                Fault::Refused("no".into()),
+                Fault::Temporary("x".into()),
+            ]
         };
         let timings = Timings { bytes: 9, ..Timings::default() };
         let times = timings.to_log_text();
         assert_eq!(
             reasons().map(|reason| to_failure_line("p", &reason, &timings)),
             [
-                String::from("magic: p: no key to the services in .r1metal/openai/key"),
+                String::from("magic: p: no key to Claude in .r1metal/ai/claude"),
                 format!("magic: p: not redrawn this time: not in a network: asleep; {times}"),
                 format!("magic: p: not redrawn and not asked for again, no; {times}"),
                 format!("magic: p: not redrawn this time: x; {times}")
@@ -653,7 +659,7 @@ mod tests {
     fn failed_redrawing_ended() {
         let small = (DIRECTORY, "p.jpg");
         let mut disk = Disk::with_files(&[small]);
-        for fault in [Fault::NoKey, Fault::Offline("asleep".into()), Fault::Temporary("x".into())] {
+        for fault in [Fault::NoKey(Service::Claude), Fault::Offline("asleep".into()), Fault::Temporary("x".into())] {
             assert_eq!(end_failed(&mut disk, "p", &fault), Ok(()));
         }
         assert!(disk.effects.is_empty() && disk.names() == ["p.jpg"], "a photo tried again keeps its small picture");

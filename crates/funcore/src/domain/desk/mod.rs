@@ -1,12 +1,10 @@
 //! werkbank: how the device is paired with it, what it asks there, and the words said to one of its threads.
 
 mod book;
-mod speech;
 mod state;
 mod talk;
 
 pub(crate) use book::{Book, Entry};
-pub use speech::{WORK_LINE, parse_words, speech_call};
 pub use state::{Found, Look, Next, Order, Report, State, Task};
 pub use talk::{Said, Talk};
 
@@ -24,30 +22,19 @@ pub const FILE: &str = "access";
 pub const FORGOTTEN_LINE: &str = "desk: the pairing with werkbank is forgotten";
 const KEY_DOOR: &str = "door";
 const KEY_TOKEN: &str = "token";
-const KEY_VOICE: &str = "voice";
 const SECURE: &str = "https://";
 const NAME: &str = "Rabbit R1";
 const CODE_PREFIX: &str = "wbp_";
 const TOKEN_PREFIX: &str = "wbr_";
 // 32 random bytes in base64url.
 const SECRET_CHARS: usize = 43;
-const VOICE_PREFIX: &str = "sk_";
-const VOICE_CHARS: core::ops::RangeInclusive<usize> = 20..=200;
 const MAX_DOOR: usize = 253;
 /// The digits of the PIN an approval takes.
 pub(crate) const PIN_DIGITS: usize = 6;
 
-/// The most characters a key to the speech service has, as the keys take them.
-pub(crate) const MAX_VOICE_KEY: usize = 203;
-
 fn is_secret(word: &str, prefix: &str) -> bool {
     let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
     word.strip_prefix(prefix).is_some_and(|rest| rest.len() == SECRET_CHARS && rest.bytes().all(is_plain))
-}
-
-fn is_voice_key(word: &str) -> bool {
-    let is_plain = |byte: u8| byte.is_ascii_alphanumeric();
-    word.strip_prefix(VOICE_PREFIX).is_some_and(|rest| VOICE_CHARS.contains(&rest.len()) && rest.bytes().all(is_plain))
 }
 
 // werkbank's door for the device, as a code names it: under TLS alone, as the token goes with every request.
@@ -57,49 +44,39 @@ fn read_door(word: &str) -> Option<String> {
     Target::parse(door).filter(|target| is_plain && target.host.contains('.')).map(|_| door.to_string())
 }
 
-/// What a scanned code or the keys gave.
+/// What a scanned code gave: werkbank's door with the code to pair by, good once.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Piece {
-    // werkbank's door with the code to pair by, good once.
-    Pairing { door: String, code: String },
-    // The key to the service that writes down what is said.
-    Voice(String),
+pub struct Pairing {
+    pub door: String,
+    pub code: String,
 }
 
 // No secret is told by a log.
-impl core::fmt::Debug for Piece {
+impl core::fmt::Debug for Pairing {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Piece::Pairing { .. } => "Pairing",
-            Piece::Voice(_) => "Voice",
-        })
+        f.write_str("Pairing")
     }
 }
 
-impl Piece {
-    /// Reads a scanned code or a typed text: the door and the code werkbank's page shows, or a key to the speech service.
-    pub fn parse(text: &str) -> Option<Piece> {
-        let words: Vec<&str> = text.split_whitespace().collect();
-        match words[..] {
-            [key] if is_voice_key(key) => Some(Piece::Voice(key.into())),
-            [door, code] if is_secret(code, CODE_PREFIX) => {
-                Some(Piece::Pairing { door: read_door(door)?, code: code.into() })
-            }
-            _ => None,
-        }
+impl Pairing {
+    /// Reads the code werkbank's page shows: the door and the code.
+    pub(crate) fn parse(text: &str) -> Option<Pairing> {
+        let (door, code) = text.trim().split_once(char::is_whitespace)?;
+        let code = code.trim_start();
+        is_secret(code, CODE_PREFIX).then_some(())?;
+        Some(Pairing { door: read_door(door)?, code: code.into() })
     }
 }
 
-/// What the device keeps: werkbank's door with the token it knows the device by, and the key to the speech service.
+/// What the device keeps: werkbank's door with the token it knows the device by.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct Access {
     paired: Option<(String, String)>,
-    voice: Option<String>,
 }
 
 impl core::fmt::Debug for Access {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "Access(paired: {}, voice: {})", self.paired.is_some(), self.voice.is_some())
+        write!(f, "Access(paired: {})", self.paired.is_some())
     }
 }
 
@@ -107,38 +84,23 @@ impl Access {
     /// What a kept file holds.
     pub fn parse(text: &str) -> Access {
         let word = |key| value(text, key).map(str::trim).filter(|word| !word.is_empty()).map(String::from);
-        Access { paired: word(KEY_DOOR).zip(word(KEY_TOKEN)), voice: word(KEY_VOICE) }
+        Access { paired: word(KEY_DOOR).zip(word(KEY_TOKEN)) }
     }
 
     /// The text of the kept file.
     pub fn to_text(&self) -> String {
-        let mut text = String::new();
-        if let Some((door, token)) = &self.paired {
-            text = format!("{KEY_DOOR} {door}\n{KEY_TOKEN} {token}\n");
-        }
-        if let Some(voice) = &self.voice {
-            text.push_str(&format!("{KEY_VOICE} {voice}\n"));
-        }
-        text
+        let to_lines = |(door, token): &(String, String)| format!("{KEY_DOOR} {door}\n{KEY_TOKEN} {token}\n");
+        self.paired.as_ref().map(to_lines).unwrap_or_default()
     }
 
-    /// With the token werkbank's answer to a pairing holds; none where it holds none.
-    pub fn with_pairing(self, door: &str, answer: &[u8]) -> Option<Access> {
+    /// The access by the token werkbank's answer to a pairing holds; none where it holds none.
+    pub fn from_pairing(door: &str, answer: &[u8]) -> Option<Access> {
         let token = unescape(text_at(core::str::from_utf8(answer).ok()?, &["token"])?);
-        is_secret(&token, TOKEN_PREFIX).then(|| Access { paired: Some((door.into(), token)), ..self })
-    }
-
-    pub fn with_voice(self, key: String) -> Access {
-        Access { voice: Some(key), ..self }
-    }
-
-    /// The key to the speech service.
-    pub fn voice(&self) -> Option<&str> {
-        self.voice.as_deref()
+        is_secret(&token, TOKEN_PREFIX).then(|| Access { paired: Some((door.into(), token)) })
     }
 
     fn standing(&self) -> Standing {
-        Standing { is_paired: self.paired.is_some(), has_voice: self.voice.is_some() }
+        Standing { is_paired: self.paired.is_some() }
     }
 
     fn call(&self, ask: &Ask) -> Option<Call> {
@@ -159,7 +121,6 @@ pub fn pairing_call(door: &str, code: &str) -> Option<Call> {
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub(crate) struct Standing {
     pub(crate) is_paired: bool,
-    pub(crate) has_voice: bool,
 }
 
 /// What of werkbank a screen shows.
@@ -391,14 +352,12 @@ mod tests {
     #[test]
     fn pieces_of_a_code() {
         let code = format!("wbp_{}", "A-_9".repeat(10) + "abc");
-        let paired = Piece::parse(&format!("https://desk.example.org/r1 {code}")).unwrap();
-        assert_eq!(paired, Piece::Pairing { door: "https://desk.example.org/r1".into(), code: code.clone() });
-        let key = format!("sk_{}", "0a".repeat(24));
-        assert_eq!(Piece::parse(&format!(" {key}\n")), Some(Piece::Voice(key)));
+        let paired = Pairing::parse(&format!("https://desk.example.org/r1 {code}")).unwrap();
+        assert_eq!(paired, Pairing { door: "https://desk.example.org/r1".into(), code: code.clone() });
         let refused =
             [code.clone(), format!("http://desk.example.org/r1 {code}"), "https://desk.example.org/r1".into()];
-        for text in refused.iter().map(String::as_str).chain(["sk-proj-abcdefghijklmnopqrstuvwxyz", "sk_short", ""]) {
-            assert_eq!(Piece::parse(text), None, "{text}");
+        for text in refused.iter().map(String::as_str).chain(["AIzaFake0Key_-9", ""]) {
+            assert_eq!(Pairing::parse(text), None, "{text}");
         }
         assert_eq!(format!("{paired:?}"), "Pairing", "no log tells the code");
         let call = pairing_call("https://desk.example.org/r1", &code).unwrap();
@@ -409,11 +368,9 @@ mod tests {
     fn access_kept_and_read() {
         let paired = state::tests::paired();
         assert_eq!(Access::parse(&paired.to_text()), paired);
-        let whole = paired.clone().with_voice("sk_abc".into());
-        assert_eq!((Access::parse(&whole.to_text()), whole.voice()), (whole.clone(), Some("sk_abc")));
         assert_eq!(Access::parse("door https://x.org/r1\n"), Access::default(), "a door without its token");
-        assert_eq!(Access::default().with_pairing("https://x.org/r1", br#"{"token":"nonsense"}"#), None);
-        assert_eq!(format!("{whole:?}"), "Access(paired: true, voice: true)");
+        assert_eq!(Access::from_pairing("https://x.org/r1", br#"{"token":"nonsense"}"#), None);
+        assert_eq!(format!("{paired:?}"), "Access(paired: true)");
     }
 
     #[test]

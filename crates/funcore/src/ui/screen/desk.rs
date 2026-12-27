@@ -4,10 +4,10 @@ use super::voice::{PageId, PageScreen, PageWords, ScreenPage};
 use super::{BACKWARD, FORWARD, Screen, View};
 use crate::domain::cause::Cause;
 use crate::domain::chat::tools::Destination;
-use crate::domain::desk::{Book, Entry, Fault, MAX_VOICE_KEY, Order, PIN_DIGITS, Piece, Place, Report, Said, Standing};
+use crate::domain::desk::{Book, Entry, Fault, Order, PIN_DIGITS, Place, Report, Said, Standing};
 use crate::domain::scene::{FORGET, WERKBANK};
 use crate::domain::uses::Use;
-use crate::domain::voice::{Bid, Phase};
+use crate::domain::voice::Bid;
 use crate::gfx::motion::Edge;
 use crate::ui::grid::Grid;
 use crate::ui::item::Item;
@@ -22,33 +22,26 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 const SCAN_ICON: &str = icon!("qr_code_scanner");
-const VOICE_ICON: &str = icon!("key");
 const FORGET_ICON: &str = icon!("link_off");
 const PROJECT_ICON: &str = icon!("dashboard");
 const REVIEW_ICON: &str = icon!("check_circle");
 const THREAD_ICON: &str = icon!("forum");
 const TICKET_ICON: &str = icon!("notes");
-pub(super) const ICONS: [&str; 7] =
-    [SCAN_ICON, VOICE_ICON, FORGET_ICON, PROJECT_ICON, REVIEW_ICON, THREAD_ICON, TICKET_ICON];
+pub(super) const ICONS: [&str; 6] = [SCAN_ICON, FORGET_ICON, PROJECT_ICON, REVIEW_ICON, THREAD_ICON, TICKET_ICON];
 pub(super) const WORDS: PageWords =
     PageWords { name: WERKBANK, line: "CHAT AND BOARD", typing: "TYPE A MESSAGE", start: None };
-pub(super) const PAIRING_OR_KEY: &str = "TO PAIR, OR OF THE VOICE KEY";
+pub(super) const PAIRING_CODE: &str = "TO PAIR, ON WERKBANK'S PAGE";
 const NOT_PAIRED: &str = "NOT PAIRED";
-const VOICE_KEY: &str = "VOICE KEY";
-const NO_VOICE_KEY: &str = "NO VOICE KEY";
 const PIN: &str = "PIN TO APPROVE";
-const NONE_YET: &str = "NONE YET";
-const KEPT: &str = "KEPT";
 const APPROVING: &str = "APPROVING";
 const APPROVED: &str = "APPROVED";
 const READING: &str = "READING";
 const NOTHING_HERE: &str = "NOTHING HERE";
 const CLICK_TO_FORGET: &str = "CLICK TO FORGET IT";
-const PAIRING_AND_KEY: &str = "THE PAIRING AND THE KEY";
-// The lines after the projects: the scan's, the voice key's and the one that forgets.
+const THE_PAIRING: &str = "THE PAIRING";
+// The lines after the projects: the scan's, and the one that forgets.
 const SCAN_LINE: usize = 0;
-const VOICE_LINE: usize = 1;
-const FORGET_LINE: usize = 2;
+const FORGET_LINE: usize = 1;
 // How long the button is held to approve: longer than to talk, so that no word said by mistake is taken for it.
 const HOLD_TO_APPROVE_NS: u64 = 3 * HOLD_TO_TALK_NS;
 
@@ -70,7 +63,7 @@ pub(crate) struct Desk {
     is_approving: bool,
     pub(super) orders: Vec<Order>,
     pub(crate) list: Grid,
-    // The keys of the PIN and the voice key.
+    // The keys of the PIN.
     pub(in crate::ui) keys: Keyboard,
     pub(super) is_shown: bool,
     pub(in crate::ui) page: PageScreen,
@@ -107,10 +100,6 @@ fn write_pin_speech(_: &Ui, text: &mut String) {
     text.push_str("Your PIN?");
 }
 
-fn write_key_speech(_: &Ui, text: &mut String) {
-    text.push_str("The key, please.");
-}
-
 fn write_waiting(reviews: u64, questions: u64) -> String {
     let count = |count: u64, one: &str| match count {
         0 => None,
@@ -138,7 +127,7 @@ impl Ui {
     /// What of werkbank shows while the device is awake and paired with it; none else, so that nothing is asked unseen.
     pub fn desk_place(&self) -> Option<Place> {
         let is_page = match self.screen {
-            Some(Screen::Desk | Screen::DeskKey) => false,
+            Some(Screen::Desk) => false,
             Some(Screen::DeskPage | Screen::DeskPin) => true,
             _ => return None,
         };
@@ -248,11 +237,7 @@ impl Ui {
     }
 
     pub(super) const fn desk_need(&self) -> &'static str {
-        match (self.desk.standing.is_paired, self.desk.standing.has_voice) {
-            (true, true) => "PAIRED, WITH A VOICE KEY",
-            (true, false) => "PAIRED. TO TALK: A VOICE KEY",
-            (false, _) => "NOT PAIRED YET",
-        }
+        if self.desk.standing.is_paired { "PAIRED" } else { "NOT PAIRED YET" }
     }
 
     pub(super) fn write_desk_word(&self, text: &mut String) {
@@ -265,10 +250,10 @@ impl Ui {
 
     // The lines after the entries, which a project's list has none of.
     fn desk_tail(&self) -> usize {
-        match (self.desk.book.project_name(), self.desk.standing) {
-            (Some(_), _) => 0,
-            (None, Standing { is_paired: false, has_voice: false }) => FORGET_LINE,
-            (None, _) => FORGET_LINE + 1,
+        match self.desk.book.project_name() {
+            Some(_) => 0,
+            None if self.desk.standing.is_paired => FORGET_LINE + 1,
+            None => FORGET_LINE,
         }
     }
 
@@ -303,13 +288,9 @@ impl Ui {
         let is_armed = self.armed == Some((List::Desk, index));
         match tail {
             _ if tail >= self.desk_tail() => None,
-            SCAN_LINE => Some(Item::lead("SCAN QR CODE", PAIRING_OR_KEY).with_icon(SCAN_ICON)),
-            VOICE_LINE => {
-                let word = if self.desk.standing.has_voice { KEPT } else { NONE_YET };
-                Some(Item::lead(VOICE_KEY, word).with_icon(VOICE_ICON))
-            }
+            SCAN_LINE => Some(Item::lead("SCAN QR CODE", PAIRING_CODE).with_icon(SCAN_ICON)),
             _ => {
-                let word = if is_armed { CLICK_TO_FORGET } else { PAIRING_AND_KEY };
+                let word = if is_armed { CLICK_TO_FORGET } else { THE_PAIRING };
                 Some(Item::new(FORGET, word).with_icon(FORGET_ICON))
             }
         }
@@ -333,11 +314,6 @@ impl Ui {
         }
         match at - self.desk.book.entry_count() {
             SCAN_LINE => self.open_desk_scan(),
-            VOICE_LINE => {
-                self.depart(FORWARD);
-                self.desk.keys.begin(1, MAX_VOICE_KEY);
-                self.screen = Some(Screen::DeskKey);
-            }
             _ if !was_armed => self.arm(List::Desk, at),
             _ => {
                 self.desk.orders.push(Order::Forget);
@@ -443,24 +419,14 @@ impl Ui {
         (self.screen, self.desk.is_shown) = (Some(Screen::DeskPin), false);
     }
 
-    // Done on the keys: the PIN approves the revision that was read, or the voice key is kept; a text that is no key shakes.
+    // Done on the keys: the PIN approves the revision that was read.
     pub(super) fn enter_desk(&mut self, now_ns: u64) {
-        if self.screen == Some(Screen::DeskPin) {
-            let pin = self.desk.keys.take_text();
-            if let Some((project, id, revision)) = self.desk.book.approvable() {
-                self.desk.orders.push(Order::Approve { project, id, revision, pin });
-                (self.desk.is_approving, self.desk.failure) = (true, None);
-            }
-            self.screen = Some(Screen::DeskPage);
-        } else {
-            let Some(piece @ Piece::Voice(_)) = Piece::parse(self.desk.keys.text()) else {
-                return self.desk.keys.refuse();
-            };
-            self.desk.keys.take_text();
-            self.desk.orders.push(Order::Keep(piece));
-            self.screen = Some(Screen::Desk);
-            self.lay_desk();
+        let pin = self.desk.keys.take_text();
+        if let Some((project, id, revision)) = self.desk.book.approvable() {
+            self.desk.orders.push(Order::Approve { project, id, revision, pin });
+            (self.desk.is_approving, self.desk.failure) = (true, None);
         }
+        self.screen = Some(Screen::DeskPage);
         self.depart(BACKWARD);
         self.react(Reaction::Nod, now_ns);
     }
@@ -489,12 +455,10 @@ impl Ui {
             _ => None,
         };
         let is_thread = self.desk.book.thread().is_some();
-        // The key that is missing here is another service's than the one the robot talks through.
-        let missing = (self.desk.page.voice.phase == Phase::Failed(Cause::NoKey)).then_some(NO_VOICE_KEY);
         match self.view_paged(PageId::Desk, word, now_ns) {
             View::Text { name, words, room, keys } => {
                 let state = words.state.filter(|_| is_thread);
-                let words = BarWords { status: missing.or(words.status).or(own), state, ..words };
+                let words = BarWords { status: words.status.or(own), state, ..words };
                 View::Text { name, words, room, keys }
             }
             view => view,
@@ -502,11 +466,8 @@ impl Ui {
     }
 
     pub(super) fn view_desk_keys(&self) -> View<'_> {
-        let is_pin = self.screen == Some(Screen::DeskPin);
-        let (subject, speech): (_, fn(&Ui, &mut String)) =
-            if is_pin { (PIN, write_pin_speech) } else { (VOICE_KEY, write_key_speech) };
-        let words = BarWords { subject: Some(subject), speech: Some(speech), ..BarWords::default() };
-        let secret = is_pin.then_some(self.desk.is_shown);
+        let words = BarWords { subject: Some(PIN), speech: Some(write_pin_speech), ..BarWords::default() };
+        let secret = Some(self.desk.is_shown);
         View::Typed { name: WERKBANK, words, keys: KeyboardId::DeskKeys, secret }
     }
 }
@@ -514,8 +475,10 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::key::Service;
     use crate::base::pixel::PixelFormat;
     use crate::domain::desk::{Access, Next, State, Task};
+    use crate::domain::voice::Phase;
     use crate::input::Event;
 
     const SECOND: u64 = 1_000_000_000;
@@ -536,7 +499,7 @@ mod tests {
         fn new() -> Bench {
             let mut state = State::default();
             let token = format!(r#"{{"token":"wbr_{}"}}"#, "a".repeat(43));
-            state.end_read(Access::default().with_pairing("https://desk.example.org/r1", token.as_bytes()).unwrap());
+            state.end_read(Access::from_pairing("https://desk.example.org/r1", token.as_bytes()).unwrap());
             let mut bench = Bench { ui: Ui::new(480, 640, PixelFormat::XRGB8888, Vec::new()), state, now: 10 * SECOND };
             bench.ui.run_action(Use::Open(Destination::Desk), bench.now);
             bench.pass();
@@ -591,7 +554,7 @@ mod tests {
     fn unpaired_asks_nothing() {
         let mut ui = Ui::new(480, 640, PixelFormat::XRGB8888, Vec::new());
         ui.run_action(Use::Open(Destination::Desk), 0);
-        assert_eq!((ui.desk_place(), ui.desk_line_count()), (None, 2));
+        assert_eq!((ui.desk_place(), ui.desk_line_count()), (None, 1));
         let mut word = String::new();
         ui.write_desk_word(&mut word);
         assert_eq!(word, NOT_PAIRED);
@@ -609,7 +572,7 @@ mod tests {
     #[test]
     fn lists_open_and_go_back() {
         let mut bench = Bench::new();
-        assert_eq!((bench.name(0), bench.name(1), bench.ui.desk_line_count()), ("Maple".into(), "Birch".into(), 5));
+        assert_eq!((bench.name(0), bench.name(1), bench.ui.desk_line_count()), ("Maple".into(), "Birch".into(), 4));
         assert_eq!(bench.ui.desk_item(0).unwrap().word, "1 REVIEW, 2 QUESTIONS");
         bench.pick(0);
         assert_eq!((bench.name(0), bench.name(1)), ("A door for the device".into(), "Main".into()));
@@ -631,11 +594,11 @@ mod tests {
         bench.pick(1);
         bench.hold(SECOND);
         assert_eq!(bench.ui.take_desk_bids(), [Bid::Listen, Bid::Send]);
-        let failed = Said { phase: Phase::Failed(Cause::NoKey), words: Vec::new() };
+        let failed = Said { phase: Phase::Failed(Cause::NoKey(Service::Gemini)), words: Vec::new() };
         assert!(bench.ui.take_desk_said(failed, bench.now));
         let mut word = String::new();
         let View::Text { words, .. } = bench.ui.view_desk_page(&mut word, bench.now) else { panic!("a page of words") };
-        assert_eq!(words.status, Some(NO_VOICE_KEY));
+        assert_eq!(words.status, Some("NO GEMINI KEY"));
         let place = bench.ui.desk_thread().unwrap();
         bench.ui.go_back(bench.now);
         let said = Said { phase: Phase::Idle, words: Vec::from([(place, "Go ahead".into())]) };
@@ -686,22 +649,14 @@ mod tests {
     }
 
     #[test]
-    fn voice_key_and_forgetting() {
+    fn forgetting() {
         let mut bench = Bench::new();
-        bench.pick(2 + VOICE_LINE);
-        assert_eq!(bench.ui.keys_up(), Some(KeyboardId::DeskKeys));
-        bench.ui.desk.keys.set_text("sk-another-service");
-        bench.ui.enter_desk(bench.now);
-        assert!(bench.ui.take_desk_orders().is_empty() && bench.ui.screen == Some(Screen::DeskKey));
-        bench.ui.desk.keys.set_text(&format!("sk_{}", "a".repeat(48)));
-        bench.ui.enter_desk(bench.now);
-        assert!(matches!(bench.ui.take_desk_orders()[..], [Order::Keep(Piece::Voice(_))]));
         bench.pick(2 + FORGET_LINE);
         assert!(bench.ui.take_desk_orders().is_empty(), "the first click arms");
         bench.pick(2 + FORGET_LINE);
         assert_eq!(bench.ui.take_desk_orders().len(), 1);
         bench.state.end_forget(true);
         bench.pass();
-        assert_eq!((bench.ui.desk_line_count(), bench.ui.desk_place()), (2, None));
+        assert_eq!((bench.ui.desk_line_count(), bench.ui.desk_place()), (1, None));
     }
 }

@@ -1,9 +1,9 @@
 //! When the clocks are asked of a server, and what setting them did.
 
+use crate::ai::fault::Fault;
 use crate::base::handoff::{Orders, Turns};
 use crate::domain::cause::Cause;
 use crate::net::race::TIMEOUT;
-use crate::openai::fault::Fault;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

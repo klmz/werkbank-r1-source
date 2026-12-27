@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn verb_alone_told() {
         assert_eq!(
-            [format!("{:?}", Line::from("key sk-proj-Fake0Key_-9")), format!("{:?}", Line::from("ping"))],
+            [format!("{:?}", Line::from("key sk-ant-Fake0Key_-9")), format!("{:?}", Line::from("ping"))],
             ["Command(\"key\")", "Command(\"ping\")"],
             "a line tells its verb, never what it hands over"
         );

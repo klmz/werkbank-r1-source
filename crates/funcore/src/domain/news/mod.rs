@@ -17,7 +17,7 @@ use alloc::format;
 use alloc::string::String;
 
 const HOUR: u8 = 8;
-/// The directory of the last day tried, the pending rundowns and the feeds that gave no story.
+/// The directory of the last day tried and the feeds that gave no story.
 pub const STATE_DIR: &str = ".r1metal/news";
 /// The log line of a device with no partition.
 pub const NO_PARTITION_LINE: &str = "news: no data partition to keep an edition on";
@@ -40,11 +40,9 @@ impl Edition {
         Some(next_of_day(local, u64::from(self.hour?) * SECONDS_PER_HOUR))
     }
 
-    /// The next edition after `utc`, none while there is no daily edition, and the alarm's time: that edition or an earlier look.
-    pub fn next_alarm(self, utc: u64, offset: i16, look_s: Option<u64>) -> (Option<u64>, Option<u64>) {
-        let due_s = self.next_after(to_local(utc, offset)).map(|local| to_utc(local, offset));
-        let alarm_s = [due_s, look_s].into_iter().flatten().min();
-        (due_s, alarm_s)
+    /// The next edition after `utc`, none while there is no daily edition.
+    pub fn next_due(self, utc: u64, offset: i16) -> Option<u64> {
+        self.next_after(to_local(utc, offset)).map(|local| to_utc(local, offset))
     }
 }
 
@@ -96,21 +94,11 @@ mod tests {
         let utc = Moment { year: 2026, month: 10, day: 13, weekday: 0, hour: 9, minute: 15, second: 7 }.to_seconds();
         let edition = Edition::default();
         for offset in [0, 120, -210, 840, -660] {
-            let (Some(due), at) = edition.next_alarm(utc, offset, None) else { panic!("an edition is due") };
+            let Some(due) = edition.next_due(utc, offset) else { panic!("an edition is due") };
             let local = Moment::from_seconds(to_local(due, offset));
             assert_eq!((local.hour, local.minute, local.second), (HOUR, 0, 0));
             assert!(due > utc && due <= utc + 24 * 3600);
-            assert_eq!(at, Some(due));
         }
-        let (Some(due), _) = edition.next_alarm(utc, 0, None) else { panic!("an edition is due") };
-        assert_eq!(edition.next_alarm(utc, 0, Some(due - 1)), (Some(due), Some(due - 1)));
-        assert_eq!(edition.next_alarm(utc, 0, Some(due + 60)), (Some(due), Some(due)));
-        assert_eq!(edition.next_alarm(utc, 0, Some(0)), (Some(due), Some(0)));
-        let off = Edition { hour: None };
-        assert_eq!(
-            (off.next_alarm(utc, 0, None), off.next_alarm(utc, 0, Some(7))),
-            ((None, None), (None, Some(7))),
-            "with no daily edition the alarm is set for a look alone"
-        );
+        assert_eq!(Edition { hour: None }.next_due(utc, 0), None, "no alarm with no daily edition");
     }
 }

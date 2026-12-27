@@ -1,15 +1,16 @@
 use super::gather;
+use crate::ai::{Account, write};
 use crate::log;
-use crate::openai::{Account, write};
 use crate::storage::Data;
 use crate::timekeeper::read_location;
 use crate::voiced::{ChoreRunner, Part, Shared, Worker};
 use crate::wifi::radio::{Hold, NetworkDown};
-use r1_funcore::domain::news::request::{self, Change, PROMPT, Reading, Step};
+use r1_funcore::ai::background::Work;
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
+use r1_funcore::ai::transcript::Subject;
+use r1_funcore::domain::news::request::{self, Change, Reading, Step};
 use r1_funcore::domain::voice::{Query, Voice};
-use r1_funcore::openai::background::Work;
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::transcript::Subject;
 use std::ffi::CStr;
 use std::io;
 
@@ -36,10 +37,10 @@ impl Taker {
         query: Query,
         stay: &mut Option<Hold>,
     ) -> Result<(usize, Vec<Change>), Fault> {
-        let down = shared.account.keep_hold(stay)?;
-        let subject = (Subject::RundownsRequest, PROMPT);
+        let down = shared.account.keep_hold(Service::Claude, stay)?;
+        let subject = (Subject::RundownsRequest, &[][..]);
         let unwritten = "news: the request said for the rundowns is not written down";
-        let said = shared.write_down(query, &down, subject, unwritten, None)?;
+        let said = shared.write_down(query, &down, subject, unwritten)?;
         shared.board.tell(Voice::begin_reading);
         // Two statements: the board's lock, which the main loop takes at this job's news, is let go before the file is read.
         let standing = shared.board.lock().standing().clone();
@@ -54,7 +55,7 @@ impl Taker {
             match reading.step() {
                 Step::Read(feeds) => {
                     // The stay the model's step left, or one taken anew where it let its own go.
-                    let down = shared.account.keep_hold(stay)?;
+                    let down = shared.account.keep_hold(Service::Claude, stay)?;
                     let found = gather::check_feeds(feeds, &down);
                     reading.take_found(&found);
                 }
@@ -77,7 +78,7 @@ impl Worker for Taker {
     const DOWN: fn(&Hold) -> &NetworkDown = Hold::down;
 
     fn stay(&self, shared: &Shared<Self>, _: bool) -> Result<Hold, Fault> {
-        shared.account.hold()
+        shared.account.hold(Service::Claude)
     }
 
     fn turn(&self, shared: &Shared<Self>, stay: &mut Option<Hold>, queries: Vec<Query>) {

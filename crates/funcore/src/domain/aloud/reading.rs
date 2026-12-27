@@ -2,38 +2,23 @@
 
 use super::Script;
 use super::pace::{LEAD_FACTOR, Pace};
-use crate::base::json::{text_at, unescape};
-use crate::base::text::words;
+use crate::ai::aloud::{News, Usage, pieces};
+use crate::ai::fault::{Ending, Fault};
+use crate::ai::models::reader;
+use crate::ai::money::dollars;
+use crate::ai::refusal::parse_refusal;
+use crate::ai::voice::Downlink;
 use crate::base::time::span_of;
 use crate::hw::sound;
-use crate::openai::aloud;
-use crate::openai::fault::{Ending, Fault};
-use crate::openai::models::reader;
-use crate::openai::money::dollars;
-use crate::openai::refusal::parse_refusal;
-use crate::openai::voice::Downlink;
 use alloc::collections::VecDeque;
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-/// A passage's first voice takes 1.4 s at the most as measured; room for a service slower than that to answer a stop.
-pub const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 const BURST: Duration = Duration::from_secs(5);
 const STALL_TIMEOUT: Duration = BURST.saturating_mul(LEAD_FACTOR);
 const LET_GO_LINE: &str = "aloud: the session is let go of while the reading is held";
-/// The log line of a session the service ended.
-pub const SESSION_ENDED_LINE: &str = "aloud: the service ended the session";
-/// The log line of a session the service ended with a passage's cost owed.
-pub const CLOSED_UNPAID_LINE: &str = "aloud: the service ended the session before it told what the passage cost";
-/// The log line of a network gone with a passage's cost owed.
-pub const GONE_UNPAID_LINE: &str = "aloud: the network is gone before the service told what the passage cost";
-
-fn is_verbatim(passage: &str, spoken: &str) -> bool {
-    words(passage).eq(words(spoken))
-}
-
 /// The log line of a network gone under a reading, by whether it was still wanted.
 pub fn to_gone_line(is_wanted: bool) -> String {
     format!("aloud: the network is gone{}", if is_wanted { "" } else { ", and the screen has let the reading go" })
@@ -41,12 +26,12 @@ pub fn to_gone_line(is_wanted: bool) -> String {
 
 /// The log line of a session that stood after `ms`.
 pub fn to_session_line(ms: u128) -> String {
-    format!("aloud: a session stands after {ms} ms")
+    format!("aloud: a connection stands after {ms} ms")
 }
 
 /// The log line of a session that did not open in `ms`.
 pub fn to_no_session_line(ms: u128, fault: &Fault) -> String {
-    format!("aloud: no session after {ms} ms: {fault}")
+    format!("aloud: no connection after {ms} ms: {fault}")
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -95,49 +80,6 @@ pub enum Step {
     Read,
     // The pass is over.
     Pass,
-}
-
-/// What the reader's thread does next as it waits for the word on a passage on its way.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Settle<'a> {
-    Done,
-    // The service is told to stop that response.
-    Stop(&'a str),
-    Wait(Duration),
-    // No word came in time; the log line.
-    Late(String),
-}
-
-/// The wait for the word on a passage on its way as a reading ends.
-pub struct SettleWait {
-    deadline: Duration,
-    limit: Duration,
-    is_stopped: bool,
-}
-
-impl SettleWait {
-    /// A wait begun at `now`, that long at the most.
-    pub fn new(now: Duration, limit: Duration) -> SettleWait {
-        SettleWait { deadline: now + limit, limit, is_stopped: false }
-    }
-
-    pub fn next_step<'a>(&mut self, reading: &'a Reading, now: Duration) -> Settle<'a> {
-        if !reading.is_in_flight() {
-            return Settle::Done;
-        }
-        if !self.is_stopped
-            && let Some(response) = reading.response()
-        {
-            self.is_stopped = true;
-            return Settle::Stop(response);
-        }
-        let time_left = self.deadline.saturating_sub(now);
-        if time_left.is_zero() {
-            let ms = self.limit.as_millis();
-            return Settle::Late(format!("aloud: the service did not tell what the passage cost in {ms} ms"));
-        }
-        Settle::Wait(time_left)
-    }
 }
 
 /// The voice on its way to the speaker, and what the speaker made of it.
@@ -194,19 +136,15 @@ pub enum MessageOutcome {
     Began,
     // The passage is done and counted.
     Done,
-    Refused(String),
-    // The service has ended the session.
-    Closed,
+    // The passage came to nothing.
+    Failed(Fault),
 }
 
 impl MessageOutcome {
-    /// How the reading ends on what the service said, where that ends it.
+    /// How the reading ends on it, where that ends it.
     pub fn into_ending(self) -> Option<Ending> {
         match self {
-            MessageOutcome::Refused(reason) => Some(Ending::Failed(Fault::Refused(reason))),
-            MessageOutcome::Closed => {
-                Some(Ending::Failed(Fault::Temporary(String::from("the service ended the session"))))
-            }
+            MessageOutcome::Failed(fault) => Some(Ending::Failed(fault)),
             MessageOutcome::Nothing | MessageOutcome::Began | MessageOutcome::Done => None,
         }
     }
@@ -216,7 +154,8 @@ impl MessageOutcome {
 struct InFlight {
     asked_at: Duration,
     has_begun: bool,
-    response: Option<String>,
+    usage: Usage,
+    samples: u64,
 }
 
 /// How a reading stands.
@@ -233,10 +172,8 @@ pub struct Reading {
     // A reply being written has its session opened before its first passage comes, once.
     is_link_due: bool,
     retry_at: Option<Duration>,
-    is_session_lost: bool,
     micros: u64,
     voiced_samples: u64,
-    misread_passages: usize,
     queued_samples: u64,
     passage_ends: Vec<u64>,
     downlink: Downlink,
@@ -332,7 +269,7 @@ impl Reading {
     }
 
     /// True while a passage is on its way.
-    pub fn is_in_flight(&self) -> bool {
+    pub(crate) fn is_in_flight(&self) -> bool {
         self.in_flight.is_some()
     }
 
@@ -351,32 +288,12 @@ impl Reading {
         self.last_word_at = now;
     }
 
-    fn response(&self) -> Option<&str> {
-        self.in_flight.as_ref()?.response.as_deref()
-    }
-
-    /// The session could not ask for the next passage; the log line.
-    pub fn fail_asking(&mut self, reason: impl core::fmt::Display) -> String {
-        self.is_session_lost = true;
-        format!("aloud: asking for passage {} of {}: {reason}", self.next_index + 1, self.passages.len())
-    }
-
-    pub fn lose_session(&mut self) {
-        self.is_session_lost = true;
-    }
-
     /// How the reading ends where the network goes; a sleep's stay ending under it is no failure.
-    pub fn end_offline(&mut self, is_wanted: bool) -> Ending {
+    pub fn end_offline(&self, is_wanted: bool) -> Ending {
         if !is_wanted {
             return Ending::Done;
         }
-        self.is_session_lost = true;
         Ending::Failed(Fault::Offline(String::from("the network is gone")))
-    }
-
-    /// True where what the service made of the passage on its way is waited for as the reading ends.
-    pub fn should_settle(&self) -> bool {
-        !self.is_session_lost && self.is_in_flight()
     }
 
     fn stall_left(&self, now: Duration) -> Option<Duration> {
@@ -445,127 +362,104 @@ impl Reading {
         self.stall_left(now).or(due.is_due.then_some(due.wait))
     }
 
-    /// Takes what a message said at `now`, none once the service ended the session, with the log line; its voice is taken where `takes_voice`, which a reading let go of that settles does not.
-    pub fn take_message(
-        &mut self,
-        message: Option<&str>,
-        now: Duration,
-        takes_voice: bool,
-    ) -> (MessageOutcome, Option<String>) {
+    /// Takes what the passage on its way brought at `now`, with the log line.
+    pub fn take_news(&mut self, news: News, now: Duration) -> (MessageOutcome, Option<String>) {
         self.last_word_at = now;
         self.downlink.clear_voice();
-        let Some(message) = message else {
-            self.is_session_lost = true;
-            return (MessageOutcome::Closed, None);
-        };
-        match text_at(message, &["type"]).unwrap_or_default() {
-            "response.created" => {
-                let name = text_at(message, &["response", "id"]);
-                if let Some((flight, name)) = self.in_flight.as_mut().zip(name) {
-                    flight.response = Some(name.to_string());
-                }
-                (MessageOutcome::Nothing, None)
-            }
-            "response.output_audio.delta" if takes_voice => {
-                self.take_voice(text_at(message, &["delta"]).unwrap_or_default(), now)
-            }
-            "response.output_audio_transcript.done" if self.is_in_flight() => {
-                (MessageOutcome::Nothing, self.check_verbatim(text_at(message, &["transcript"])))
-            }
-            "response.done" => self.take_done(message),
-            "error" => match parse_refusal(message) {
-                Some(refusal) => {
-                    self.is_session_lost = true;
-                    let text = refusal.to_log_line(None);
-                    let line = format!("aloud: the service says {text}");
-                    (MessageOutcome::Refused(text), Some(line))
-                }
-                None => (MessageOutcome::Nothing, None),
+        match news {
+            News::Event(event) => match parse_refusal(&event) {
+                Some(refusal) => self.fail(Fault::from_refusal(None, &refusal)),
+                None => self.take_event(&event, now),
             },
-            _ => (MessageOutcome::Nothing, None),
+            News::End(Ok(())) if self.has_voice() => self.end_passage(),
+            News::End(Ok(())) => self.fail(Fault::Temporary(String::from("no voice in the answer"))),
+            News::End(Err(fault)) => self.fail(fault),
         }
     }
 
-    fn check_verbatim(&mut self, transcript: Option<&str>) -> Option<String> {
-        let spoken = transcript.map(unescape)?;
-        let passage = &self.passages[self.next_index];
-        if is_verbatim(passage, &spoken) {
-            return None;
-        }
-        self.misread_passages += 1;
-        // The words are the owner's or a contact's: the log tells how many, never which.
-        Some(format!(
-            "aloud: passage {} of {} was said otherwise: {} words for its {}",
-            self.next_index + 1,
-            self.passages.len(),
-            words(&spoken).count(),
-            words(passage).count()
-        ))
+    fn has_voice(&self) -> bool {
+        self.in_flight.as_ref().is_some_and(|flight| flight.has_begun)
     }
 
-    fn take_voice(&mut self, piece: &str, now: Duration) -> (MessageOutcome, Option<String>) {
-        if !self.downlink.take(piece) {
-            return (MessageOutcome::Nothing, None);
+    fn fail(&mut self, fault: Fault) -> (MessageOutcome, Option<String>) {
+        let line =
+            format!("aloud: passage {} of {} came to nothing: {fault}", self.next_index + 1, self.passages.len());
+        (MessageOutcome::Failed(fault), Some(line))
+    }
+
+    fn take_event(&mut self, event: &str, now: Duration) -> (MessageOutcome, Option<String>) {
+        let before = self.downlink.model_samples();
+        for piece in pieces(event) {
+            self.downlink.take(piece);
         }
-        self.voiced_samples += self.downlink.model_samples();
+        let samples = self.downlink.model_samples() - before;
+        self.voiced_samples += samples;
         self.queued_samples += self.downlink.voice().len() as u64;
-        let Some(flight) = self.in_flight.as_mut().filter(|flight| !flight.has_begun) else {
+        let Some(flight) = self.in_flight.as_mut() else {
             return (MessageOutcome::Nothing, None);
         };
+        flight.usage.take(event);
+        flight.samples += samples;
+        if samples == 0 || flight.has_begun {
+            return (MessageOutcome::Nothing, None);
+        }
         flight.has_begun = true;
         self.first_voice_delay = now.saturating_sub(flight.asked_at);
         self.pace.add_first_voice(self.first_voice_delay);
         (MessageOutcome::Began, None)
     }
 
-    fn take_done(&mut self, message: &str) -> (MessageOutcome, Option<String>) {
-        let Some(flight) = self.in_flight.take() else {
+    // Counts what the passage on its way cost, whole or let go of; none where there is none.
+    fn settle(&mut self) -> Option<Usage> {
+        let flight = self.in_flight.take()?;
+        let usage = flight.usage.at_least(flight.samples);
+        self.micros = self.micros.saturating_add(usage.micros());
+        Some(usage)
+    }
+
+    fn end_passage(&mut self) -> (MessageOutcome, Option<String>) {
+        let Some(usage) = self.settle() else {
             return (MessageOutcome::Nothing, None);
         };
-        let (micros, usage) = aloud::parse_done(message);
-        self.micros = self.micros.saturating_add(micros);
         let characters = self.passages[self.next_index].chars().count();
-        let first_voice = if flight.has_begun {
-            format!("its voice began after {} ms", self.first_voice_delay.as_millis())
-        } else {
-            String::from("none of its voice was played")
-        };
         let line = format!(
-            "aloud: passage {} of {}: {characters} characters, {first_voice}, {usage}",
+            "aloud: passage {} of {}: {characters} characters, its voice began after {} ms, {}",
             self.next_index + 1,
-            self.passages.len()
+            self.passages.len(),
+            self.first_voice_delay.as_millis(),
+            usage.to_log_text()
         );
         self.next_index += 1;
         self.passage_ends.push(self.queued_samples);
         (MessageOutcome::Done, Some(line))
     }
 
-    /// The voice the last message brought, at the card's rate.
+    /// The voice the last news brought, at the card's rate.
     pub fn voice(&self) -> &[i16] {
         self.downlink.voice()
     }
 
-    /// The log's last line and what the reading is booked at; none where no passage was paid for.
+    /// The log's last line and what the reading is booked at, a passage let go of on its way as far as it came; none where nothing was paid for.
     pub fn finish(
-        &self,
+        &mut self,
         round: u32,
         duration: Duration,
         (padded, missing): (u64, u64),
         sessions: &SessionStats,
     ) -> (String, Option<u64>) {
+        self.settle();
         let line = format!(
-            "aloud: reading {round} over after {} s: {} of {} passages paid for, {} said otherwise than written, {} s of voice came for {}, {padded} blocks, {} ms, of padded silence where the lane had no voice, the network held {} s in {} stays",
+            "aloud: reading {round} over after {} s: {} of {} passages said whole, {} s of voice came for {}, {padded} blocks, {} ms, of padded silence where the lane had no voice, the network held {} s in {} stays",
             duration.as_secs(),
             self.next_index,
             self.passages.len(),
-            self.misread_passages,
             span_of(self.voiced_samples, reader::RATE).as_secs(),
             dollars(self.micros),
             span_of(missing, sound::card::RATE).as_millis(),
             sessions.total.as_secs(),
             sessions.count
         );
-        (line, (self.next_index > 0).then_some(self.micros))
+        (line, (self.micros > 0).then_some(self.micros))
     }
 }
 
@@ -594,6 +488,7 @@ impl SessionStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::key::Service;
     use alloc::vec;
 
     fn ms(count: u64) -> Duration {
@@ -620,15 +515,6 @@ mod tests {
     }
 
     #[test]
-    fn verbatim_check() {
-        assert!(is_verbatim("Regen ab Mittag, 12 Grad.", "regen ab Mittag 12 Grad!"));
-        assert!(is_verbatim("Größer, nicht?", "größer nicht"));
-        assert!(!is_verbatim("Regen ab Mittag.", "Ab Mittag regnet es."));
-        assert!(!is_verbatim("Regen ab Mittag.", "Regen ab Mittag. Nimm den Schirm."));
-        assert!(!is_verbatim("12 Grad.", "zwölf Grad."));
-    }
-
-    #[test]
     fn block_fill_gaps() {
         let mut lane = Lane { is_held: true, ..Lane::default() };
         lane.add_voice(&[1, 2]);
@@ -648,13 +534,10 @@ mod tests {
         assert!(!lane.fill_block(&mut block), "nothing left of the last voice: the speaker goes off");
     }
 
-    #[test]
-    fn asking_failure() {
-        let mut reading = reading_of(&["Eins.", "Zwei."]);
-        reading.mark_asked(ms(0));
-        assert!(reading.should_settle());
-        assert_eq!(reading.fail_asking("the socket broke"), "aloud: asking for passage 1 of 2: the socket broke");
-        assert!(!reading.should_settle(), "the session is lost: nothing of it is waited for");
+    const VOICE: &str = r#"{"candidates":[{"content":{"parts":[{"inlineData":{"data":"AAABAA=="}}]}}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":50}}"#;
+
+    fn event(text: &str) -> News {
+        News::Event(text.into())
     }
 
     #[test]
@@ -664,50 +547,47 @@ mod tests {
         assert!(reading.next_due(ms(0), ms(0)).is_now());
         reading.mark_asked(ms(100));
         assert!(reading.is_in_flight() && !reading.next_due(ms(0), ms(0)).is_now());
-        reading.take_message(Some(r#"{"type":"response.created","response":{"id":"r1"}}"#), ms(150), true);
-        assert_eq!(reading.response(), Some("r1"));
-        let (outcome, _) =
-            reading.take_message(Some(r#"{"type":"response.output_audio.delta","delta":"AAABAA=="}"#), ms(900), true);
-        assert_eq!(outcome, MessageOutcome::Began);
+        assert_eq!(reading.take_news(event("{}"), ms(500)), (MessageOutcome::Nothing, None));
+        assert_eq!(reading.take_news(event(VOICE), ms(900)), (MessageOutcome::Began, None));
         assert_eq!(reading.voice().len(), 4);
-        let (repeat, _) =
-            reading.take_message(Some(r#"{"type":"response.output_audio.delta","delta":"AAABAA=="}"#), ms(950), true);
-        assert_eq!(repeat, MessageOutcome::Nothing);
-        let (done, line) = reading.take_message(Some(r#"{"type":"response.done","response":{}}"#), ms(2000), true);
+        assert_eq!(reading.take_news(event(VOICE), ms(950)), (MessageOutcome::Nothing, None));
+        let (done, line) = reading.take_news(News::End(Ok(())), ms(2000));
         assert_eq!(done, MessageOutcome::Done);
-        assert!(line.unwrap().starts_with("aloud: passage 1 of 2: 5 characters, its voice began after 800 ms, "));
-        assert_eq!((reading.next_passage(), reading.is_done()), ((1, "Zwei."), false));
-        assert_eq!(reading.heard_count(3), 0);
-        assert_eq!(reading.heard_count(8), 1);
-    }
-
-    #[test]
-    fn misread_line() {
-        let mut reading = reading_of(&["Eins."]);
-        reading.mark_asked(ms(0));
-        let (_, line) = reading.take_message(
-            Some(r#"{"type":"response.output_audio_transcript.done","transcript":"Zwei, drei."}"#),
-            ms(1),
-            true,
-        );
         assert_eq!(
             line.as_deref(),
-            Some("aloud: passage 1 of 1 was said otherwise: 2 words for its 1"),
-            "the line counts the words and tells none of them"
+            Some(
+                "aloud: passage 1 of 2: 5 characters, its voice began after 800 ms, 9 tokens of text in, 50 tokens of sound, 609 millionths of a dollar"
+            )
         );
+        assert!(reading.voice().is_empty(), "the end brings no voice");
+        assert_eq!((reading.next_passage(), reading.is_done()), ((1, "Zwei."), false));
+        assert_eq!((reading.heard_count(3), reading.heard_count(8)), (0, 1));
+        reading.mark_asked(ms(2100));
+        reading.take_news(event(VOICE), ms(2200));
+        assert_eq!(
+            reading.finish(1, Duration::ZERO, (0, 0), &SessionStats::default()).1,
+            Some(2 * 609),
+            "a passage let go of is booked as far as it came"
+        );
+        assert!(!reading.is_in_flight());
     }
 
     #[test]
-    fn refusal_and_close_end() {
-        let mut reading = reading_of(&["Eins."]);
-        let (refusal, line) =
-            reading.take_message(Some(r#"{"type":"error","error":{"code":"x","message":"No."}}"#), ms(1), true);
-        assert_eq!(line.as_deref(), Some("aloud: the service says x: No."));
-        assert_eq!(refusal.into_ending(), Some(Ending::Failed(Fault::Refused("x: No.".into()))));
-        assert_eq!(
-            reading.take_message(None, ms(2), true).0.into_ending(),
-            Some(Ending::Failed(Fault::Temporary("the service ended the session".into())))
-        );
+    fn failed_passages() {
+        let refusal = event(r#"{"error":{"code":400,"message":"No.","status":"INVALID_ARGUMENT"}}"#);
+        let gone = Fault::Temporary("gone".into());
+        for (news, fault) in [
+            (refusal, Fault::Refused("INVALID_ARGUMENT: No.".into())),
+            (News::End(Err(gone.clone())), gone),
+            (News::End(Ok(())), Fault::Temporary("no voice in the answer".into())),
+        ] {
+            let mut reading = reading_of(&["Eins."]);
+            reading.mark_asked(ms(0));
+            let (outcome, line) = reading.take_news(news, ms(1));
+            assert_eq!(line, Some(alloc::format!("aloud: passage 1 of 1 came to nothing: {fault}")));
+            assert_eq!(outcome.into_ending(), Some(Ending::Failed(fault)));
+            assert_eq!(reading.finish(1, Duration::ZERO, (0, 0), &SessionStats::default()).1, None);
+        }
         assert_eq!(MessageOutcome::Began.into_ending(), None);
     }
 
@@ -748,14 +628,16 @@ mod tests {
         reading.mark_connected(ms(100));
         assert_eq!(reading.next_due(ms(0), ms(0)).wait, ms(0));
         assert_eq!(reading.fail_connecting(fault(), ms(0), ms(0)), Some(Ending::Failed(fault())));
-        assert_eq!(reading.fail_connecting(Fault::NoKey, ms(1000), ms(0)), Some(Ending::Failed(Fault::NoKey)));
+        assert_eq!(
+            reading.fail_connecting(Fault::NoKey(Service::Claude), ms(1000), ms(0)),
+            Some(Ending::Failed(Fault::NoKey(Service::Claude)))
+        );
     }
 
     #[test]
     fn offline_stop() {
-        let mut reading = reading_of(&[]);
+        let reading = reading_of(&[]);
         assert_eq!(reading.end_offline(false), Ending::Done);
-        assert!(!reading.should_settle());
         assert_eq!(reading.end_offline(true), Ending::Failed(Fault::Offline("the network is gone".into())));
     }
 
@@ -767,7 +649,7 @@ mod tests {
         assert_eq!(
             line,
             alloc::format!(
-                "aloud: reading 4 over after 7 s: 0 of 1 passages paid for, 0 said otherwise than written, 0 s of voice came for {}, 2 blocks, 10 ms, of padded silence where the lane had no voice, the network held 30 s in 2 stays",
+                "aloud: reading 4 over after 7 s: 0 of 1 passages said whole, 0 s of voice came for {}, 2 blocks, 10 ms, of padded silence where the lane had no voice, the network held 30 s in 2 stays",
                 dollars(0)
             )
         );
@@ -890,29 +772,13 @@ mod tests {
     }
 
     #[test]
-    fn settle_steps() {
-        let mut reading = reading_of(&["Eins."]);
-        let mut wait = SettleWait::new(ms(10), ms(100));
-        assert_eq!(wait.next_step(&reading, ms(10)), Settle::Done);
-        reading.mark_asked(ms(0));
-        assert_eq!(wait.next_step(&reading, ms(10)), Settle::Wait(ms(100)), "nothing to stop yet");
-        reading.take_message(Some(r#"{"type":"response.created","response":{"id":"r1"}}"#), ms(20), true);
-        assert_eq!(wait.next_step(&reading, ms(20)), Settle::Stop("r1"));
-        assert_eq!(wait.next_step(&reading, ms(30)), Settle::Wait(ms(80)));
-        assert_eq!(
-            wait.next_step(&reading, ms(110)),
-            Settle::Late("aloud: the service did not tell what the passage cost in 100 ms".into())
-        );
-    }
-
-    #[test]
     fn gone_and_session_lines() {
         assert_eq!(to_gone_line(true), "aloud: the network is gone");
         assert_eq!(to_gone_line(false), "aloud: the network is gone, and the screen has let the reading go");
-        assert_eq!(to_session_line(12), "aloud: a session stands after 12 ms");
+        assert_eq!(to_session_line(12), "aloud: a connection stands after 12 ms");
         assert_eq!(
             to_no_session_line(12, &Fault::Temporary("refused".into())),
-            "aloud: no session after 12 ms: refused"
+            "aloud: no connection after 12 ms: refused"
         );
     }
 }

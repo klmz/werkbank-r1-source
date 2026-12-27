@@ -4,6 +4,7 @@ use crate::sys::devnodes::{self, DEV};
 use crate::sys::uevent::Monitor;
 use crate::sys::{self, Epoll};
 use crate::{log, sound, usb};
+use r1_funcore::ai::ledger::SummaryKind;
 use r1_funcore::domain::aloud::ReadingSource;
 use r1_funcore::domain::aloud::state::Report;
 use r1_funcore::domain::app;
@@ -16,7 +17,6 @@ use r1_funcore::hw::power::doze::CABLE_LINE;
 use r1_funcore::hw::uevent::Uevent;
 use r1_funcore::input::pose::{to_held_line, to_picked_up_line};
 use r1_funcore::input::to_added_line;
-use r1_funcore::openai::ledger::SummaryKind;
 use r1_funcore::storage::safe::THRICE_WRONG_LINE;
 use r1_funcore::ui::{Action, Reading, Ui};
 use std::mem;
@@ -61,7 +61,7 @@ impl App {
                     self.parts.editor.set_topics(self.ui.kept_rundowns().clone());
                     self.cycle.note_change(self.ui.recall_spellings(stored.spellings));
                     self.parts.drafts.set_spellings(self.ui.kept_spellings().clone());
-                    self.parts.keys.begin(stored.key);
+                    self.parts.keys.begin(stored.keys);
                 }
             }
             Source::Keys => self.serve_keys(now, pass),

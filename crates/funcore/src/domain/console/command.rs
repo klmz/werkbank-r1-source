@@ -306,7 +306,7 @@ impl Command {
             "chat" => path().map(Command::Chat),
             "record" => next_switch(rest).map(Command::Record),
             "key" if rest.is_empty() => Ok(Command::Key(None)),
-            "key" => crate::openai::key::parse_key(rest)
+            "key" => crate::ai::key::parse_key(rest)
                 .map(|key| Command::Key(Some(key.to_string())))
                 .ok_or(ParseError::UnexpectedArgument),
             "log" if rest.is_empty() => Err(ParseError::MissingArgument),
@@ -547,7 +547,7 @@ mod tests {
             Command::Record(true),
             Command::Record(false),
             Command::Key(None),
-            Command::Key(Some("sk-proj-Fake0Key_-9".into())),
+            Command::Key(Some("sk-ant-Fake0Key_-9".into())),
             Command::Log(Logging::Off),
             Command::Log(Logging::On),
             Command::Log(Logging::Debug),
@@ -570,7 +570,7 @@ mod tests {
     #[test]
     fn told_without_secrets() {
         assert_eq!(
-            (format!("{:?}", Command::Key(Some("sk-proj-Fake0Key_-9".into()))), format!("{:?}", Command::Key(None))),
+            (format!("{:?}", Command::Key(Some("sk-ant-Fake0Key_-9".into()))), format!("{:?}", Command::Key(None))),
             ("key (given)".into(), "key".into()),
             "a command is told as its line has it, and a key it hands over never"
         );
@@ -588,10 +588,10 @@ mod tests {
         );
         assert_eq!(
             [
-                format!("{:?}", Command::Write { path: "/data/.r1metal/openai/key".into(), text: "sk-x".into() }),
+                format!("{:?}", Command::Write { path: "/data/.r1metal/ai/claude".into(), text: "sk-x".into() }),
                 format!("{:?}", Command::Append { path: "/data/.r1metal/wifi/networks".into(), data: "eA==".into() }),
             ],
-            ["write /data/.r1metal/openai/key (4 bytes)", "append /data/.r1metal/wifi/networks (4 bytes)"],
+            ["write /data/.r1metal/ai/claude (4 bytes)", "append /data/.r1metal/wifi/networks (4 bytes)"],
             "nor what a file is written with, which may be a key"
         );
     }
@@ -654,7 +654,7 @@ mod tests {
         "chat hi",
         "record on",
         "key",
-        "key sk-proj-Fake0Key_-9",
+        "key sk-ant-Fake0Key_-9",
         "log on",
         "ls /a",
         "cat /a",
@@ -781,7 +781,7 @@ mod tests {
         assert_eq!(Command::parse("record"), Err(ParseError::MissingArgument));
         assert_eq!(Command::parse("record video"), Err(ParseError::UnexpectedArgument));
         assert_eq!(Command::parse("key not-a-key"), Err(ParseError::UnexpectedArgument));
-        assert_eq!(Command::parse("key sk-two words"), Err(ParseError::UnexpectedArgument));
+        assert_eq!(Command::parse("key sk-ant-two words"), Err(ParseError::UnexpectedArgument));
         assert_eq!(Command::parse("log"), Err(ParseError::MissingArgument));
         assert_eq!(Command::parse("log loud"), Err(ParseError::UnexpectedArgument));
         assert_eq!(Command::parse("pin"), Err(ParseError::MissingArgument));

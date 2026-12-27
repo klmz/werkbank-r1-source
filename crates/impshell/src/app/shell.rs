@@ -490,7 +490,7 @@ mod tests {
             Command::Write { path: chain.to_string_lossy().into(), text: "x".into() },
             Command::Write { path: "/proc/self/mem".into(), text: "x".into() },
             Command::Write { path: format!("{MOUNT_POINT}/{}", safe::KEY_FILES[0]), text: "x".into() },
-            Command::Write { path: "/data/.r1metal/openai/key".into(), text: "sk-x".into() },
+            Command::Write { path: "/data/.r1metal/ai/claude".into(), text: "sk-x".into() },
             Command::Append { path: "/data/.r1metal/wifi/networks".into(), data: "eA==".into() },
             Command::Remove("/data/.r1metal/cell/sim".into()),
             Command::Append { path: format!("{missing}/sessions/new"), data: "eA==".into() },

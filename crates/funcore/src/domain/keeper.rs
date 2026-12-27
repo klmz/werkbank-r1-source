@@ -19,7 +19,7 @@ const GONE: &str = "the keeper of the settings is gone";
 /// The log line of no partition to keep the settings on.
 pub const NO_PARTITION_LINE: &str = "settings: no data partition to keep them on";
 /// The log line of a flash's stamp stored at last.
-pub const STAMP_KEPT_LINE: &str = "settings: the flash's key is kept, and its stamp now too";
+pub const STAMP_KEPT_LINE: &str = "settings: the flash's keys are kept, and its stamp now too";
 /// The log line of a way down that came before all was stored.
 pub const UNSETTLED_LINE: &str = "settings: not all was kept in the time a way down waits";
 
@@ -48,9 +48,9 @@ pub fn to_flash_unkept_line(flash: &Flash, error: &dyn Display) -> String {
     format!("settings: keeping what flash {} chose: {error}", flash.stamp)
 }
 
-/// The log line of a flash's choice stored, `has_key` where it gave a key.
-pub fn to_flash_line(flash: &Flash, settings: &Settings, has_key: bool) -> String {
-    let key_text = if has_key { ", and gave an OpenAI key, whose keeping its stamp waits for" } else { "" };
+/// The log line of a flash's choice stored, `has_keys` where it gave keys.
+pub fn to_flash_line(flash: &Flash, settings: &Settings, has_keys: bool) -> String {
+    let key_text = if has_keys { ", and gave keys, whose keeping its stamp waits for" } else { "" };
     format!("settings: flash {} chose {}{key_text}, kept", flash.stamp, settings.to_log_line())
 }
 
@@ -67,11 +67,11 @@ pub enum Order {
     FlashKept,
 }
 
-/// What an earlier run stored, and the OpenAI key a flash gave.
+/// What an earlier run stored, and the keys a flash gave.
 pub struct StoredSettings {
     pub settings: Settings,
     pub known: Vec<Entry>,
-    pub key: Option<String>,
+    pub keys: Vec<String>,
     pub bell: Bell,
     pub topics: Topics,
     pub spellings: Spellings,
@@ -172,7 +172,7 @@ mod tests {
         StoredSettings {
             settings: Settings::default(),
             known: Vec::new(),
-            key: None,
+            keys: Vec::new(),
             bell: Bell::default(),
             topics: Topics::default(),
             spellings: Spellings::default(),
@@ -246,12 +246,12 @@ mod tests {
         assert_eq!(to_unkept_line(), format!("settings: none kept, {fresh}"), "a new device's");
         assert_eq!(to_written_line(&settings), format!("settings: kept {told}"));
         assert_eq!(to_unwritten_line(&settings, &"no room"), format!("settings: keeping {told}: no room"));
-        let flash = Flash { stamp: 7, logging: Logging::Off, key: None };
+        let flash = Flash { stamp: 7, logging: Logging::Off, keys: Vec::new() };
         assert_eq!(to_flash_unkept_line(&flash, &"no room"), "settings: keeping what flash 7 chose: no room");
         assert_eq!(to_flash_line(&flash, &settings, false), format!("settings: flash 7 chose {told}, kept"));
         assert_eq!(
             to_flash_line(&flash, &settings, true),
-            format!("settings: flash 7 chose {told}, and gave an OpenAI key, whose keeping its stamp waits for, kept")
+            format!("settings: flash 7 chose {told}, and gave keys, whose keeping its stamp waits for, kept")
         );
     }
 }

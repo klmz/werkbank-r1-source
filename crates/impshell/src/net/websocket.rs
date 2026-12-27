@@ -180,7 +180,7 @@ mod tests {
         let (mut socket, server) = peer(move |peer| {
             peer.0.write_all(&[0x81, 0x05, b'H', b'e']).unwrap();
             receiver.recv().unwrap();
-            peer.0.write_all(&[b'l', b'l', b'o', 0x82, 0x01, 9, 0x81, 0x02, b'H', b'i', 0x88, 0x00]).unwrap();
+            peer.0.write_all(&[b'l', b'l', b'o', 0x82, 0x01, 0xFF, 0x81, 0x02, b'H', b'i', 0x88, 0x00]).unwrap();
             let _ = peer.0.read_to_end(&mut Vec::new());
         });
         // Waits as a loop would that has other things to wait for beside the socket: after a look that found nothing.
@@ -189,15 +189,15 @@ mod tests {
             assert_eq!(unsafe { libc::poll(&mut pollfd, 1, 10_000) }, 1, "the socket tells when something has come");
         };
         assert_eq!(
-            socket.next_message(false, Message::text).unwrap(),
+            socket.next_message(false, Message::into_text).unwrap(),
             Incoming::Nothing,
             "half a message is none, and is not waited for"
         );
-        assert_eq!(socket.next_message(false, Message::text).unwrap(), Incoming::Nothing);
+        assert_eq!(socket.next_message(false, Message::into_text).unwrap(), Incoming::Nothing);
         sender.send(()).unwrap();
         let mut messages = Vec::new();
         while messages.len() < 3 {
-            match socket.next_message(false, Message::text).unwrap() {
+            match socket.next_message(false, Message::into_text).unwrap() {
                 Incoming::Nothing => wait_readable(&socket),
                 Incoming::Message(text) => {
                     messages.push(text.clone());
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(
             messages,
             ["Hello", "Hi", "closed"],
-            "then both texts that came in one piece, the binary message between them passed over, and the server's close"
+            "then both texts that came in one piece, the message between them that is no text passed over, and the server's close"
         );
         socket.close();
         server.join().unwrap();

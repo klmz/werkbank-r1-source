@@ -1,17 +1,25 @@
 //! The device's answers to a ping, a key and a recording.
 
+use crate::ai::key::{Kept, Service};
 use crate::base::time::NANOS_PER_MICRO;
 use alloc::format;
 use alloc::string::{String, ToString};
 
 const PONG: &str = "pong";
-/// The answer to `key` where an OpenAI key is stored.
+/// The answer to `key` where a key to each service is stored.
 pub const KEY_STORED: &str = "kept";
 const NO_KEY: &str = "none";
+const NO_CLAUDE_KEY: &str = "none to Claude";
+const NO_GEMINI_KEY: &str = "none to Gemini";
 
-/// The answer to `key`, by the keeper's last word on a stored key; none before it.
-pub fn key_answer(has_key: Option<bool>) -> &'static str {
-    if has_key == Some(true) { KEY_STORED } else { NO_KEY }
+/// The answer to `key`, by the keeper's last word on the stored keys; none before it.
+pub fn key_answer(kept: Option<Kept>) -> &'static str {
+    match kept.unwrap_or_default().missing() {
+        None => KEY_STORED,
+        Some(Service::Gemini) => NO_GEMINI_KEY,
+        Some(Service::Claude) if kept == Some(Kept::default().with(Service::Gemini)) => NO_CLAUDE_KEY,
+        Some(Service::Claude) => NO_KEY,
+    }
 }
 
 pub(super) fn keep_refusal(reason: &str) -> String {
@@ -56,7 +64,10 @@ mod tests {
             (Some(7), None),
             "and read back by the host"
         );
-        assert_eq!([key_answer(Some(true)), key_answer(Some(false)), key_answer(None)], [KEY_STORED, NO_KEY, NO_KEY]);
+        let (none, claude) = (Kept::default(), Kept::default().with(Service::Claude));
+        let kept = [claude.with(Service::Gemini), claude, none.with(Service::Gemini), none].map(Some);
+        assert_eq!(kept.map(key_answer), [KEY_STORED, NO_GEMINI_KEY, NO_CLAUDE_KEY, NO_KEY]);
+        assert_eq!(key_answer(None), NO_KEY);
     }
 
     #[test]

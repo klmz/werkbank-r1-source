@@ -7,6 +7,8 @@ mod start;
 mod steer;
 
 use crate::about::About;
+use crate::ai::Account;
+use crate::ai::keys::Keys;
 use crate::aloud::Reader;
 use crate::bell::Setter;
 use crate::calls::Calls;
@@ -27,8 +29,6 @@ use crate::memos::Memos;
 use crate::memos::scribe::Scribe;
 use crate::news::Editor;
 use crate::news::request::Curator;
-use crate::openai::Account;
-use crate::openai::keys::Keys;
 use crate::pokedex::Pokedex;
 use crate::power::alarm::Alarm;
 use crate::power::battery::Meter;

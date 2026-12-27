@@ -1,20 +1,21 @@
+use crate::ai::{Account, write};
 use crate::log;
 use crate::net::web;
-use crate::openai::{Account, write};
 use crate::storage::Data;
 use crate::timekeeper::read_location;
 use crate::voiced::{Part, Shared, Worker};
 use crate::wifi::radio::{Hold, NetworkDown};
+use r1_funcore::ai::background::Work;
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
+use r1_funcore::ai::transcript::Subject;
 use r1_funcore::codec::http::Target;
 use r1_funcore::domain::voice::Query;
 use r1_funcore::domain::web::page::{HEADERS, check_head};
-use r1_funcore::domain::web::state::{Browser, PROMPT};
+use r1_funcore::domain::web::state::Browser;
 use r1_funcore::domain::web::to_request;
 use r1_funcore::domain::web::visit::{Outcome, Step, Visit};
 use r1_funcore::net::fetch::Fetched;
-use r1_funcore::openai::background::Work;
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::transcript::Subject;
 use std::ffi::CStr;
 use std::io;
 use std::time::Instant;
@@ -48,7 +49,7 @@ impl Worker for Visitor {
     const DOWN: fn(&Hold) -> &NetworkDown = Hold::down;
 
     fn stay(&self, shared: &Shared<Self>, _: bool) -> Result<Hold, Fault> {
-        shared.account.hold()
+        shared.account.hold(Service::Claude)
     }
 
     fn turn(&self, shared: &Shared<Self>, stay: &mut Option<Hold>, queries: Vec<Query>) {
@@ -62,10 +63,12 @@ impl Worker for Visitor {
 impl Visitor {
     // A visit's steps in the stay `stay` keeps, which a model's step lets go of where it waits long, a page then fetched in one taken anew.
     fn visit(&self, shared: &Shared<Self>, query: Query, stay: &mut Option<Hold>) -> Outcome {
-        let subject = (Subject::WebRequest, PROMPT);
+        let subject = (Subject::WebRequest, &[][..]);
         let unwritten = "web: the request said is not written down";
-        let written =
-            shared.account.keep_hold(stay).and_then(|down| shared.write_down(query, &down, subject, unwritten, None));
+        let written = shared
+            .account
+            .keep_hold(Service::Claude, stay)
+            .and_then(|down| shared.write_down(query, &down, subject, unwritten));
         let said = match written {
             Ok(said) => said,
             Err(fault) => return Outcome::Failed(fault),
@@ -80,7 +83,7 @@ impl Visitor {
             match step {
                 Step::Fetch(target) => {
                     let start = Instant::now();
-                    let held = shared.account.keep_hold(stay);
+                    let held = shared.account.keep_hold(Service::Claude, stay);
                     let fetched = held.map(|down| fetch(target, &down).map_err(|e| e.to_string()));
                     if let Some(line) = visit.take_fetched(fetched, start.elapsed().as_millis()) {
                         log!("{line}");

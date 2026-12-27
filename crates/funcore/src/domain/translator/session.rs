@@ -1,25 +1,26 @@
 //! A translator session in its thread.
 
 use super::{BlockKind, classify_block};
-use crate::base::json::{number_at, text_at, unescape};
+use crate::ai::fault::{Ending, Fault};
+use crate::ai::live::{session_micros, usage_micros};
+use crate::ai::models::interpreter;
+use crate::ai::money::dollars;
+use crate::ai::refusal::parse_refusal;
+use crate::ai::voice::Downlink;
+use crate::base::json::{items, text_at, unescape, value_at};
 use crate::base::time::span_of;
 use crate::codec::aac;
 use crate::domain::voice::Phase;
 use crate::hw::sound::{card, fill, peak};
-use crate::openai::fault::{Ending, Fault};
-use crate::openai::models::interpreter;
-use crate::openai::money::{dollars, parse_whole_seconds};
-use crate::openai::refusal::parse_refusal;
-use crate::openai::voice::Downlink;
 use alloc::collections::VecDeque;
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
 const PIECE_SAMPLES: usize = 2 * aac::FRAME;
-/// The service's time to end a session, and to take each send while it stands.
-pub const CLOSING_TIMEOUT: Duration = Duration::from_secs(3);
+/// The service's time to take each send while a session stands.
+pub const SEND_TIMEOUT: Duration = Duration::from_secs(3);
 const NETWORK_GONE: &str = "the network is gone";
 /// The log line of a session whose network went.
 pub const GONE_LINE: &str = "translator: the network is gone";
@@ -27,17 +28,6 @@ pub const GONE_LINE: &str = "translator: the network is gone";
 /// The ending of a session whose network went.
 pub fn to_network_gone() -> Ending {
     Ending::Failed(Fault::Offline(NETWORK_GONE.into()))
-}
-
-/// The ending of a session the screen let go of whose close the service could not be asked for or did not answer: no failure, and its seconds are those it lasted.
-pub const UNCLOSED: Ending = Ending::Done;
-
-/// The log line of a close the service did not answer within `CLOSING_TIMEOUT`.
-pub fn to_unanswered_line() -> String {
-    format!(
-        "translator: the service did not answer the session's close in {} ms, and the seconds it lasted are paid for",
-        CLOSING_TIMEOUT.as_millis()
-    )
 }
 
 /// The log line of a session that stands.
@@ -60,17 +50,17 @@ pub fn to_kept_line(stem: &str) -> String {
     format!("translator: the conversation is kept as {stem}")
 }
 
-/// The thread's action on a message of the service's.
+/// What the thread does on a message of the service's.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Action {
-    Nothing,
+    // The voice taken goes to the speaker.
     PlayVoice,
-    // More of what the model heard, with the millisecond of sound it begins at.
-    AddSource(String, Option<u64>),
-    // More of what the model said, with the milliseconds of sound sent.
-    AddTranslation(String, u64),
-    // Hands the model's delegated work back, so that it does not wait for an answer that never comes.
-    HandBack(String),
+    // More of what the model heard.
+    AddSource(String),
+    // More of what the model said.
+    AddTranslation(String),
+    // The model has said what it had to say.
+    EndReply,
     End(Ending),
 }
 
@@ -80,9 +70,7 @@ struct Counts {
     silenced_samples: u64,
     loudest_sample: u16,
     messages: u64,
-    voice_samples: u64,
     max_queued_samples: usize,
-    unhandled_kinds: Vec<(String, u32)>,
 }
 
 /// The speaker's counts of a session, for the log.
@@ -126,32 +114,11 @@ pub struct Session {
     is_echoing: bool,
     was_echoing: bool,
     downlink: Downlink,
-    paid_s: Option<u64>,
-    close_start: Option<Duration>,
-    is_closed: bool,
+    counted_micros: u64,
     counts: Counts,
-    setup_time: Duration,
 }
 
 impl Session {
-    pub fn new(setup_time: Duration) -> Session {
-        Session { setup_time, ..Session::default() }
-    }
-
-    /// True once, when the service is to be asked to end the session.
-    pub fn should_close(&mut self, is_wanted: bool, now: Duration) -> bool {
-        let should = !is_wanted && self.close_start.is_none();
-        if should {
-            self.close_start = Some(now);
-        }
-        should
-    }
-
-    /// The longest wait from `now`, none without a limit.
-    pub fn wait_limit(&self, now: Duration) -> Option<Duration> {
-        Some((self.close_start? + CLOSING_TIMEOUT).saturating_sub(now))
-    }
-
     /// Sets whether the model's voice sounds at `now_ns`.
     pub fn set_echo(&mut self, now_ns: u64, echo_until_ns: u64) {
         self.is_echoing = now_ns < echo_until_ns;
@@ -168,9 +135,9 @@ impl Session {
         true
     }
 
-    /// The last piece to send; none once closing, when it is only counted.
-    pub fn piece(&self) -> Option<&[i16]> {
-        self.close_start.is_none().then_some(&self.piece)
+    /// The last piece to send.
+    pub fn piece(&self) -> &[i16] {
+        &self.piece
     }
 
     /// Counts the last piece as sent.
@@ -188,86 +155,42 @@ impl Session {
     pub fn take_phase_change(&mut self) -> Option<Phase> {
         let has_turned = self.was_echoing != self.is_echoing;
         self.was_echoing = self.is_echoing;
-        if !has_turned || self.close_start.is_some() {
-            return None;
-        }
-        Some(if self.is_echoing { Phase::Speaking } else { Phase::Listening })
+        has_turned.then_some(if self.is_echoing { Phase::Speaking } else { Phase::Listening })
     }
 
-    fn take_voice(&mut self, base64: &str) -> Action {
-        if !self.downlink.take(base64) {
-            return Action::Nothing;
-        }
-        self.counts.voice_samples += self.downlink.model_samples();
-        Action::PlayVoice
-    }
-
-    fn count_unhandled(&mut self, kind: &str) {
-        match self.counts.unhandled_kinds.iter_mut().find(|entry| entry.0 == kind) {
-            Some(entry) => entry.1 += 1,
-            None => self.counts.unhandled_kinds.push((kind.to_string(), 1)),
-        }
-    }
-
-    fn handle(&mut self, kind: &str, message: &str) -> Option<(Action, Option<String>)> {
-        let delta = || text_at(message, &["delta"]).map(unescape).unwrap_or_default();
-        let paid_s = || parse_whole_seconds(message, &["usage", "seconds"]);
-        match kind {
-            "session.started" => Some((Action::Nothing, None)),
-            "session.output_audio.delta" => {
-                Some((self.take_voice(text_at(message, &["delta"]).unwrap_or_default()), None))
-            }
-            "session.input_transcript.delta" => {
-                Some((Action::AddSource(delta(), number_at(message, &["start_ms"])), None))
-            }
-            "session.output_transcript.delta" => {
-                let sent = span_of(self.counts.sent_samples, interpreter::RATE);
-                Some((Action::AddTranslation(delta(), sent.as_millis() as u64), None))
-            }
-            "session.usage.updated" => {
-                self.paid_s = Some(paid_s()?);
-                Some((Action::Nothing, None))
-            }
-            "session.closed" => {
-                self.is_closed = true;
-                self.paid_s = paid_s().or(self.paid_s);
-                let reason = text_at(message, &["reason"]).map(unescape).unwrap_or_default();
-                Some((Action::End(Ending::Done), Some(format!("translator: the service ended the session: {reason}"))))
-            }
-            "session.delegation.created" => {
-                let work = unescape(text_at(message, &["delegation", "id"])?);
-                let action = if self.close_start.is_none() { Action::HandBack(work) } else { Action::Nothing };
-                Some((
-                    action,
-                    Some(String::from("translator: the model handed work over, and is told to interpret by itself")),
-                ))
-            }
-            "error" => {
-                let line = format!("translator: the service says {}", parse_refusal(message)?.to_log_line(None));
-                Some((Action::Nothing, Some(line)))
-            }
-            _ => None,
-        }
-    }
-
-    /// The action on a message, none meaning the service closed the socket, with its log line.
-    pub fn take_message(&mut self, message: Option<&str>) -> (Action, Option<String>) {
+    /// What to do on a message, none meaning the service closed the socket, with its log line.
+    pub fn take_message(&mut self, message: Option<&str>) -> (Vec<Action>, Option<String>) {
         let Some(message) = message else {
-            return (Action::End(Ending::Done), None);
+            return (Vec::from([Action::End(Ending::Done)]), Some("translator: the service ended the session".into()));
         };
         self.counts.messages += 1;
-        let kind = text_at(message, &["type"]).unwrap_or_default();
-        self.handle(kind, message).unwrap_or_else(|| {
-            self.count_unhandled(kind);
-            (Action::Nothing, None)
-        })
-    }
-
-    /// The log line of the message kinds nothing handled.
-    pub fn to_unhandled_line(&self) -> Option<String> {
-        let kinds: Vec<String> =
-            self.counts.unhandled_kinds.iter().map(|(kind, times)| format!("{times} of {kind:?}")).collect();
-        (!kinds.is_empty()).then(|| format!("translator: the service also sent {}", kinds.join(", ")))
+        self.counted_micros = self.counted_micros.saturating_add(usage_micros(message));
+        self.downlink.clear_voice();
+        let mut actions = Vec::new();
+        let words = |name: &str| {
+            text_at(message, &["serverContent", name, "text"]).map(unescape).filter(|words| !words.is_empty())
+        };
+        // What was heard goes before what is said of it, whatever their order in the message.
+        actions.extend(words("inputTranscription").map(Action::AddSource));
+        actions.extend(words("outputTranscription").map(Action::AddTranslation));
+        for part in items(message, &["serverContent", "modelTurn", "parts"]) {
+            if let Some(piece) = text_at(part, &["inlineData", "data"]) {
+                self.downlink.take(piece);
+            }
+        }
+        if !self.downlink.voice().is_empty() {
+            actions.push(Action::PlayVoice);
+        }
+        if value_at(message, &["serverContent", "turnComplete"]) == Some("true") {
+            actions.push(Action::EndReply);
+        }
+        let line = match text_at(message, &["goAway", "timeLeft"]) {
+            Some(left) => Some(format!("translator: the service ends the session in {left}")),
+            None => parse_refusal(message)
+                .filter(|_| value_at(message, &["serverContent"]).is_none())
+                .map(|refusal| format!("translator: the service says {}", refusal.to_log_line(None))),
+        };
+        (actions, line)
     }
 
     /// Queues the last message's voice for the speaker.
@@ -276,8 +199,8 @@ impl Session {
         lane.extend(self.downlink.voice());
     }
 
-    /// The session's last log lines and the seconds to book.
-    pub fn finish(&self, round: u32, duration: Duration, playout: Playout) -> ([String; 2], Option<u64>) {
+    /// The session's last log lines, the seconds it heard and what it cost in millionths of a dollar: what the service counted, and at the least what so much sound costs.
+    pub fn finish(&self, round: u32, duration: Duration, playout: Playout) -> ([String; 2], (u64, u64)) {
         let counts = &self.counts;
         let model_s = |samples| span_of(samples, interpreter::RATE).as_secs();
         let card_span = |samples| span_of(samples, card::RATE);
@@ -291,7 +214,7 @@ impl Session {
             ),
             format!(
                 "translator: {} s of sound came down in {} messages; the speaker played {} s of the model's voice, {} s of nothing at all, and the rest no larger than {} of 32768; the most that waited to be played was {} ms",
-                model_s(counts.voice_samples),
+                model_s(self.downlink.model_samples()),
                 counts.messages,
                 card_span(playout.voice_samples).as_secs(),
                 card_span(playout.empty_samples).as_secs(),
@@ -299,25 +222,16 @@ impl Session {
                 card_span(counts.max_queued_samples as u64).as_millis()
             ),
         ];
-        let lasted_s = duration.saturating_sub(self.setup_time).as_secs();
-        // A close the service left unanswered gave no last count: what it told before is no more than a floor.
-        let is_unanswered = self.close_start.is_some() && !self.is_closed;
-        let paid_s = match self.paid_s {
-            Some(told_s) if is_unanswered => told_s.max(lasted_s),
-            Some(told_s) => told_s,
-            None => lasted_s,
-        };
-        (lines, (paid_s > 0).then_some(paid_s))
+        let heard = model_s(counts.sent_samples);
+        let least = session_micros(heard, model_s(self.downlink.model_samples()));
+        (lines, (heard, self.counted_micros.max(least)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn ms(count: u64) -> Duration {
-        Duration::from_millis(count)
-    }
+    use alloc::vec;
 
     fn playout(voice_samples: u64, empty_samples: u64, silence_peak: u32) -> Playout {
         Playout { voice_samples, empty_samples, silence_peak }
@@ -333,14 +247,6 @@ mod tests {
         assert_eq!(to_session_line(3, 60, 50_000, 9), "translator: session 3: 60 s for $0.05, 9 remarks");
         assert_eq!(to_kept_line("t"), "translator: the conversation is kept as t");
         assert_eq!(to_network_gone(), Ending::Failed(Fault::Offline("the network is gone".into())));
-        assert_eq!(
-            (UNCLOSED, to_unanswered_line().as_str()),
-            (
-                Ending::Done,
-                "translator: the service did not answer the session's close in 3000 ms, and the seconds it lasted are paid for"
-            ),
-            "a session let go of that the service does not end is no failure"
-        );
     }
 
     #[test]
@@ -350,12 +256,10 @@ mod tests {
                 sent_samples: 90 * 24_000,
                 silenced_samples: 30 * 24_000,
                 loudest_sample: 9000,
-                voice_samples: 41 * 24_000,
                 messages: 812,
                 max_queued_samples: 72_000,
-                unhandled_kinds: Vec::new(),
             },
-            paid_s: Some(94),
+            counted_micros: 94_000,
             ..Session::default()
         };
         assert_eq!(
@@ -363,9 +267,9 @@ mod tests {
             (
                 [
                     "translator: session 3 over after 95 s: 90 s of the microphone went up, 30 s of that as silence while the voice sounded, the largest sample of the rest 9000 of 32768".into(),
-                    "translator: 41 s of sound came down in 812 messages; the speaker played 33 s of the model's voice, 2 s of nothing at all, and the rest no larger than 12 of 32768; the most that waited to be played was 1500 ms".into()
+                    "translator: 0 s of sound came down in 812 messages; the speaker played 33 s of the model's voice, 2 s of nothing at all, and the rest no larger than 12 of 32768; the most that waited to be played was 1500 ms".into()
                 ],
-                Some(94)
+                (90, 94_000)
             )
         );
     }
@@ -397,111 +301,76 @@ mod tests {
     }
 
     #[test]
-    fn close_once() {
-        let mut session = Session::new(ms(900));
-        assert_eq!(session.wait_limit(ms(10)), None);
-        assert!(!session.should_close(true, ms(10)));
-        assert!(session.should_close(false, ms(10)) && !session.should_close(false, ms(20)));
-        assert_eq!(session.wait_limit(ms(1010)), Some(CLOSING_TIMEOUT - ms(1000)));
-        assert_eq!(session.wait_limit(ms(10) + CLOSING_TIMEOUT * 2), Some(Duration::ZERO));
-    }
-
-    #[test]
     fn echo_silences_uplink() {
-        let mut session = Session::new(Duration::ZERO);
+        let mut session = Session::default();
         let mut queue: VecDeque<i16> = (0..PIECE_SAMPLES as i16 * 2 + 5).map(|at| at % 100 - 50).collect();
         session.set_echo(100, 50);
         assert!(session.take_piece(&mut queue));
-        assert!(session.piece().unwrap().len() == PIECE_SAMPLES && session.piece().unwrap()[1] == -49);
+        assert!(session.piece().len() == PIECE_SAMPLES && session.piece()[1] == -49);
         session.count_piece();
         assert_eq!(session.take_phase_change(), None);
         session.set_echo(100, 200);
-        assert!(session.take_piece(&mut queue) && session.piece().unwrap().iter().all(|&at| at == 0));
+        assert!(session.take_piece(&mut queue) && session.piece().iter().all(|&at| at == 0));
         session.count_piece();
         assert_eq!((session.take_phase_change(), session.take_phase_change()), (Some(Phase::Speaking), None));
         assert!(!session.take_piece(&mut queue) && queue.len() == 5);
         session.set_echo(300, 200);
         assert_eq!(session.take_phase_change(), Some(Phase::Listening));
-        session.should_close(false, ms(1));
-        session.set_echo(300, 400);
-        assert_eq!(session.take_phase_change(), None);
-        assert!(session.take_piece(&mut VecDeque::from([1; PIECE_SAMPLES])) && session.piece().is_none());
-        session.count_piece();
         assert_eq!(
             (session.counts.sent_samples, session.counts.silenced_samples, session.counts.loudest_sample),
-            (3 * PIECE_SAMPLES as u64, 2 * PIECE_SAMPLES as u64, 50)
+            (2 * PIECE_SAMPLES as u64, PIECE_SAMPLES as u64, 50)
         );
     }
 
     #[test]
-    fn message_actions_and_paid_seconds() {
-        let mut session = Session::new(ms(900));
-        let mut take = |message: &str| session.take_message(Some(message));
-        assert_eq!(take(r#"{"type":"session.output_audio.delta","delta":"AAABAA=="}"#), (Action::PlayVoice, None));
-        assert_eq!(take(r#"{"type":"session.output_audio.delta","delta":"not sound"}"#), (Action::Nothing, None));
-        assert_eq!(
-            take(r#"{"type":"session.input_transcript.delta","delta":"Wo ist \"der\"","start_ms":1200,"end_ms":2900}"#),
-            (Action::AddSource("Wo ist \"der\"".into(), Some(1200)), None)
-        );
-        assert_eq!(take(r#"{"type":"session.usage.updated","usage":{"seconds":29.4}}"#), (Action::Nothing, None));
-        assert_eq!(
-            take(r#"{"type":"error","error":{"code":"invalid_value","message":"No."}}"#),
-            (Action::Nothing, Some("translator: the service says invalid_value: No.".into()))
-        );
-        assert_eq!(
-            take(r#"{"type":"session.delegation.created","delegation":{"id":"item_1"}}"#),
-            (
-                Action::HandBack("item_1".into()),
-                Some("translator: the model handed work over, and is told to interpret by itself".into())
-            )
-        );
-        assert_eq!(take(r#"{"type":"session.started"}"#), (Action::Nothing, None));
-        for other in [
-            r#"{"type":"session.instructions.appended"}"#,
-            r#"{"type":"session.instructions.appended"}"#,
-            r#"{"type":"session.delegation.created","delegation":{"target":"client"}}"#,
-            "not json",
-        ] {
-            assert_eq!(take(other), (Action::Nothing, None));
-        }
-        let mut lane = VecDeque::from([9i16; 3]);
-        session.queue_voice(&mut lane);
-        assert_eq!(lane.len(), 3 + 4);
-        assert_eq!(
-            session.to_unhandled_line().as_deref(),
-            Some(
-                r#"translator: the service also sent 2 of "session.instructions.appended", 1 of "session.delegation.created", 1 of """#
-            )
-        );
+    fn message_actions_and_cost() {
+        let mut session = Session::default();
         session.take_piece(&mut VecDeque::from([0; PIECE_SAMPLES]));
         session.count_piece();
+        let message = r#"{"serverContent":{"outputTranscription":{"text":"Where is"},"inputTranscription":{"text":"Wo ist \"der\"","languageCode":"de"},"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAAB"}},{"inlineData":{"data":"AAABAA=="}},{"inlineData":{"data":"AAABAA=="}}]}}}"#;
         assert_eq!(
-            session.take_message(Some(r#"{"type":"session.output_transcript.delta","delta":"Where is"}"#)),
-            (Action::AddTranslation("Where is".into(), 85), None)
+            session.take_message(Some(message)),
+            (
+                vec![
+                    Action::AddSource("Wo ist \"der\"".into()),
+                    Action::AddTranslation("Where is".into()),
+                    Action::PlayVoice
+                ],
+                None
+            ),
+            "what was heard first, and what is no whole sample passed over"
         );
-        session.should_close(false, ms(1));
-        let outcome =
-            session.take_message(Some(r#"{"type":"session.delegation.created","delegation":{"id":"item_2"}}"#));
-        assert_eq!(outcome.0, Action::Nothing);
+        let mut lane = VecDeque::from([9i16; 3]);
+        session.queue_voice(&mut lane);
+        assert_eq!(lane.len(), 3 + 2 * 4, "each piece of a message is played");
+        let end = r#"{"serverContent":{"turnComplete":true}}"#;
+        assert_eq!(session.take_message(Some(end)), (vec![Action::EndReply], None));
+        for silent in
+            [r#"{"serverContent":{"generationComplete":true}}"#, r#"{"sessionResumptionUpdate":{}}"#, "not json"]
+        {
+            assert_eq!(session.take_message(Some(silent)), (Vec::new(), None));
+        }
+        session.queue_voice(&mut lane);
+        assert_eq!(lane.len(), 3 + 2 * 4, "and once");
         assert_eq!(
-            session.take_message(Some(r#"{"type":"session.closed","reason":"expired"}"#)),
-            (Action::End(Ending::Done), Some("translator: the service ended the session: expired".into()))
+            session.take_message(Some(r#"{"goAway":{"timeLeft":"50s"}}"#)).1.as_deref(),
+            Some("translator: the service ends the session in 50s")
         );
-        assert_eq!(session.take_message(None), (Action::End(Ending::Done), None));
-        assert_eq!(session.finish(4, ms(61_900), playout(1, 2, 3)).1, Some(30));
-        let mut closed = Session::new(ms(900));
-        closed.take_message(Some(r#"{"type":"session.closed","reason":"close_requested","usage":{"seconds":61}}"#));
-        assert_eq!(closed.finish(1, ms(5000), Playout::default()).1, Some(61));
-        assert_eq!(Session::new(ms(900)).finish(1, ms(61_900), Playout::default()).1, Some(61));
-        let mut unanswered = Session::new(ms(900));
-        unanswered.take_message(Some(r#"{"type":"session.usage.updated","usage":{"seconds":29.4}}"#));
-        unanswered.should_close(false, ms(60_000));
         assert_eq!(
-            unanswered.finish(1, ms(61_900), Playout::default()).1,
-            Some(61),
-            "a close left unanswered is paid by the seconds the session lasted, not by an earlier count"
+            session.take_message(Some(r#"{"error":{"code":"invalid_value","message":"No."}}"#)),
+            (Vec::new(), Some("translator: the service says invalid_value: No.".into()))
         );
-        assert_eq!(Session::new(ms(900)).finish(1, ms(500), Playout::default()).1, None);
-        assert_eq!(Session::new(ms(900)).to_unhandled_line(), None);
+        let told = r#"{"usageMetadata":{"responseTokensDetails":[{"modality":"AUDIO","tokenCount":100}]}}"#;
+        session.take_message(Some(told));
+        session.take_message(Some(told));
+        assert_eq!(session.take_message(None).0, [Action::End(Ending::Done)]);
+        assert_eq!(session.finish(4, Duration::ZERO, playout(1, 2, 3)).1, (0, 2_400), "each turn is paid for");
+        let uncounted =
+            Session { counts: Counts { sent_samples: 60 * 24_000, ..Counts::default() }, ..Session::default() };
+        assert_eq!(
+            uncounted.finish(1, Duration::ZERO, Playout::default()).1,
+            (60, 5_000),
+            "a session the service counted nothing of costs what so much sound does"
+        );
     }
 }

@@ -2,6 +2,7 @@ use super::action::Action;
 use super::bar::BarWords;
 use super::tree::{DAYS_ICON, MEMORY_ICON, NEWS_ICON, NOTES_ICON, TRANSLATE_ICON};
 use super::{BACKWARD, FORWARD, Stopwatch, View};
+use crate::ai::ledger::SummaryKind;
 use crate::base::text::has_words;
 use crate::base::time::stamp::{parse_compact_day, parse_stamp};
 use crate::base::time::{Moment, to_duration_text, write_duration};
@@ -19,7 +20,6 @@ use crate::domain::scene::shelf_names;
 use crate::domain::scribe::state::Report as ScribeReport;
 use crate::domain::shelf::Shelf;
 use crate::domain::uses::Use;
-use crate::openai::ledger::SummaryKind;
 use crate::signal::attachment::Enclosure;
 use crate::ui::Ui;
 use crate::ui::grid::Grid;
@@ -533,7 +533,7 @@ impl Ui {
                 Item::new(STOP, "AND KEEP THE NOTE").with_recording().with_aside(Aside::Meter)
             }
             (None, Shelf::Notes) => Item::new("RECORD", "A NEW NOTE").with_recording(),
-            (None, Shelf::Talks) => Item::lead("TRANSLATE", "A NEW CONVERSATION, BY OPENAI").with_icon(TRANSLATE_ICON),
+            (None, Shelf::Talks) => Item::lead("TRANSLATE", "A NEW CONVERSATION, BY GEMINI").with_icon(TRANSLATE_ICON),
             (None, Shelf::News | Shelf::Facts | Shelf::Days) => return None,
             (Some(at), _) => self.entry_item(self.memos.entries.as_ref()?.get(at)?),
         })

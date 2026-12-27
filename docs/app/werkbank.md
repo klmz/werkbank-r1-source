@@ -8,11 +8,10 @@ werkbank on the R1: its projects, the proposals that wait for the owner, the thr
 
 | Line | Click |
 |---|---|
-| `SCAN QR CODE` | the window that scans takes werkbank's code, shown on its page `SETTINGS > R1`, good once and for five minutes, or a key to ElevenLabs (`Piece::parse`) |
-| `VOICE KEY` | the keyboard, for the key to ElevenLabs |
-| `FORGET` | both go from the device on a second click; the owner also revokes the device on werkbank's page |
+| `SCAN QR CODE` | the window that scans takes werkbank's code, shown on its page `SETTINGS > R1`, good once and for five minutes (`Pairing::parse`) |
+| `FORGET` | it goes from the device on a second click; the owner also revokes the device on werkbank's page |
 
-The code holds the door's address, under TLS alone, and a code the device trades for a token of its own (`POST /r1/pair`). A code that is neither says `NO PAIRING, NO KEY`; one that is used or too old, `CODE REFUSED`. Token and key are kept in the safe ([Storage](../firmware/storage.md)), and no log tells either, nor a PIN. Where werkbank knows the device no more, the bar says `PAIR IT AGAIN`.
+The code holds the door's address, under TLS alone, and a code the device trades for a token of its own (`POST /r1/pair`). Any other code says `NO PAIRING CODE`; one that is used or too old, `CODE REFUSED`. The token is kept in the safe ([Storage](../firmware/storage.md)), and no log tells it, nor a PIN. Where werkbank knows the device no more, the bar says `PAIR IT AGAIN`.
 
 ## Lists and pages
 
@@ -24,7 +23,7 @@ The device asks for what shows, and for nothing else (`State::want`): a thread e
 
 A hold on a thread's page records, and what was said goes to that thread as the button is let go, whatever shows by then. A click raises the keys instead. A message that did not reach werkbank stays on the page as `You, not sent`; nothing is sent twice by itself.
 
-ElevenLabs writes the recording down (`speech_call`: `scribe_v2`, which tells English, Dutch and others apart by itself) with the owner's own key. Without one the bar says `NO VOICE KEY`. What it costs is on the owner's account there and not on the cost screen. The rest of the device still has its words from OpenAI.
+Gemini writes the recording down as it does everywhere on the device ([Services](services.md#gemini)), with the owner's key; without one the bar says `NO GEMINI KEY`. It is booked with the conversation on the cost screen.
 
 ## Approving
 

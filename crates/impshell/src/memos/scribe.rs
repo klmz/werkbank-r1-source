@@ -1,20 +1,21 @@
+use crate::ai::Account;
+use crate::ai::{transcript, write};
 use crate::backlog::Worker;
 use crate::media::recording::SoundFile;
-use crate::openai::Account;
-use crate::openai::{transcript, write};
 use crate::storage::Data;
 use crate::sync::Board;
 use crate::sys;
 use crate::wifi::radio::NetworkDown;
 use crate::{clock, log};
+use r1_funcore::ai::background::{Text, Work};
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
+use r1_funcore::ai::ledger::SummaryKind;
+use r1_funcore::ai::transcript::Subject;
 use r1_funcore::codec::aac;
 use r1_funcore::domain::scribe::state::{Model, Report, State};
 use r1_funcore::domain::scribe::{self, Desk, Entry, Extent};
 use r1_funcore::gfx::palette::Roles;
-use r1_funcore::openai::background::{Text, Work};
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::ledger::SummaryKind;
-use r1_funcore::openai::transcript::Subject;
 use std::io;
 use std::os::fd::RawFd;
 use std::sync::Arc;
@@ -49,12 +50,12 @@ impl Desk for EntryDesk<'_, '_> {
     }
 
     fn hold(&mut self) -> Result<NetworkDown, Fault> {
-        self.worker.ask(|slot| self.shared.account.keep_hold(slot))
+        self.worker.ask(|slot| self.shared.account.keep_hold(Service::Gemini, slot))
     }
 
     fn transcribe_whole(&mut self, sound: &SoundFile, down: &NetworkDown, seconds: u64) -> Result<String, Fault> {
         let recording = (&sound.read_all()?[..], seconds);
-        transcript::transcribe(&self.shared.account, down, recording, (Subject::Note, "", &[]), None)
+        transcript::transcribe(&self.shared.account, down, recording, (Subject::Note, &[]))
     }
 
     fn transcribe_piece(
@@ -66,7 +67,7 @@ impl Desk for EntryDesk<'_, '_> {
     ) -> Result<String, Fault> {
         let seconds = aac::cut_seconds(&sound.track, first, count);
         let piece = sound.cut(first, count, sys::realtime_seconds())?;
-        transcript::transcribe(&self.shared.account, down, (&piece, seconds), (Subject::Note, "", &[]), None)
+        transcript::transcribe(&self.shared.account, down, (&piece, seconds), (Subject::Note, &[]))
     }
 
     fn book_note(&mut self) {

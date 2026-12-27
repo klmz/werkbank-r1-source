@@ -19,7 +19,6 @@ impl Caller {
     fn exchange(&self, mut stream: Stream, call: &Call) -> io::Result<(u16, Vec<u8>)> {
         let start = Instant::now();
         stream.set_fetch_start(start);
-        call.silence.into_iter().for_each(|silence| stream.set_timeout(silence));
         http::send(&mut stream, call.method, &call.target, &call.headers(), &call.body)?;
         let mut answer = http::answer(&mut stream, call.method)?;
         let body = answer.read_document(start)?;

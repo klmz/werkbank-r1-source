@@ -3,9 +3,8 @@
 use super::passage::Passages;
 use super::tools::{Act, ToolCall};
 use super::transcript::{Entry, EntryKind, to_source_line};
+use crate::ai::chat::answer::{Answer, Call, Event};
 use crate::domain::voice::Phase;
-use crate::openai::chat::answer::{Answer, Call, Event};
-use crate::openai::output::strip_citations;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -98,8 +97,7 @@ impl Reply {
             Event::Text(delta) => {
                 self.round_text.push_str(&delta);
                 self.text.push_str(&delta);
-                let text = strip_citations(&self.round_text);
-                Update::Text(Entry { kind: EntryKind::Robot, time: self.time.clone(), text })
+                Update::Text(Entry { kind: EntryKind::Robot, time: self.time.clone(), text: self.round_text.clone() })
             }
             Event::Searching => Update::Search,
             _ => Update::Nothing,
@@ -111,8 +109,7 @@ impl Reply {
         if !self.has_voice {
             return Vec::new();
         }
-        let text = strip_citations(&self.text);
-        core::iter::from_fn(|| self.passages.next(&text, is_last)).collect()
+        core::iter::from_fn(|| self.passages.next(&self.text, is_last)).collect()
     }
 
     /// Adds an act for the end of the turn.
@@ -135,9 +132,9 @@ impl Reply {
         core::mem::replace(&mut self.is_folded, false)
     }
 
-    /// Takes an answer and its handled calls; true where the model is asked again.
+    /// Takes an answer and its handled calls; true where the model is asked again, as for one the service paused.
     pub fn next_round(&mut self, answer: &Answer, calls: &[Call]) -> bool {
-        let is_continued = self.needs_answer || (!calls.is_empty() && answer.text().is_empty());
+        let is_continued = answer.is_paused() || self.needs_answer || (!calls.is_empty() && answer.text().is_empty());
         (self.is_first, self.needs_answer) = (false, false);
         if is_continued {
             self.text.push('\n');
@@ -209,14 +206,15 @@ mod tests {
 
     #[test]
     fn answer_entries() {
-        let search = r#"{"type":"web_search_call","status":"completed","action":{"type":"search","query":"Wetter Wien","sources":[{"type":"url","url":"https://wetter.at/wien"}]}}"#;
-        let message = r#"{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Regen.","annotations":[]}]}"#;
-        let answer = |output: &[&str]| Answer {
-            output: output.iter().map(|item| (*item).into()).collect(),
+        let search = r#"{"type":"server_tool_use","id":"s1","name":"web_search","input":{"query":"Wetter Wien"}}"#;
+        let found = r#"{"type":"web_search_tool_result","tool_use_id":"s1","content":[{"type":"web_search_result","url":"https://wetter.at/wien","title":"Wien"}]}"#;
+        let message = r#"{"type":"text","text":"Regen."}"#;
+        let answer = |blocks: &[&str]| Answer {
+            blocks: blocks.iter().map(|block| (*block).into()).collect(),
             ..Answer::default()
         };
         assert_eq!(
-            to_entries(&answer(&[search, message])),
+            to_entries(&answer(&[search, found, message])),
             [
                 (EntryKind::Searches, "Wetter Wien".into()),
                 (EntryKind::Robot, "Regen.".into()),
@@ -230,8 +228,8 @@ mod tests {
 
     #[test]
     fn cut_line() {
-        let cut = Answer { status: "incomplete".into(), reason: Some("max_output_tokens".into()), ..Answer::default() };
-        assert_eq!(to_cut_line(&cut).as_deref(), Some("chat: the answer was cut short: max_output_tokens"));
+        let cut = Answer { stop: "max_tokens".into(), ..Answer::default() };
+        assert_eq!(to_cut_line(&cut).as_deref(), Some("chat: the answer was cut short: max_tokens"));
     }
 
     #[test]

@@ -2,16 +2,16 @@
 
 use super::command::{Command, READ_MOST};
 use super::wire::Reply;
+use crate::ai::key;
 use crate::base::handoff::Orders;
 use crate::cell::{self, sim};
-use crate::domain::{hue, router};
+use crate::domain::{desk, house, hue, router};
 use crate::hw::uevent::holds_partition;
 use crate::net::wireguard::config::{Config, Flaw};
-use crate::openai::key;
 use crate::signal::device;
 use crate::storage::paths::{new_name, staging};
 use crate::storage::safe::{ATTEMPTS, KEY_FILES, Refusal};
-use crate::storage::{MOUNT_POINT, OPENAI, RESTORE};
+use crate::storage::{AI, MOUNT_POINT, RESTORE};
 use crate::wifi;
 use alloc::format;
 use alloc::string::String;
@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 const DIRECTORY_MARK: char = '/';
 const LINK_MARK: char = '@';
 /// The answer to a verb on a denied path.
-pub const DENIAL: &str = "the shell reaches neither Signal's files, the tunnel's config, the OpenAI key, the Hue bridge's key, the known networks, the SIM's PIN, the safe's key files nor a restore's before the safe's passphrase is given, nor what is held in memory alone, nor climbs where nothing is yet";
+pub const DENIAL: &str = "the shell reaches neither Signal's files, the tunnel's config, the keys to the services, the Hue bridge's key, the tokens of Home Assistant and werkbank, the known networks, the SIM's PIN, the safe's key files nor a restore's before the safe's passphrase is given, nor what is held in memory alone, nor climbs where nothing is yet";
 /// The answer to a verb the gate keeps while it is shut.
 pub const LOCKED: &str = "the safe's passphrase is not given";
 /// The answer to a passphrase that is not the safe's.
@@ -206,11 +206,13 @@ fn is_denied(path: &str, is_unlocked: bool) -> bool {
     let is_file = |file: &str| is_under(file) || is_under(&new_name(file));
     // A key file holds the safe's key sealed under the passphrase, which whoever reads it may try passphrases on.
     let is_key_file = KEY_FILES.iter().any(|file| is_file(file));
-    // The credentials kept in plain text: the key to OpenAI's services, the known networks' passwords with the secret their addresses come from, the SIM's PIN and the Hue bridge's key.
-    let is_credential = is_file(&format!("{OPENAI}/{}", key::FILE))
+    // The credentials kept in plain text: the keys to the services, the known networks' passwords with the secret their addresses come from, the SIM's PIN, the Hue bridge's key, and the tokens Home Assistant and werkbank know the device by.
+    let is_credential = key::Service::ALL.iter().any(|service| is_file(&format!("{AI}/{}", service.to_file())))
         || is_under(wifi::DIRECTORY)
         || is_file(&format!("{}/{}", cell::DIRECTORY, sim::FILE))
-        || is_under(hue::DIRECTORY);
+        || is_under(hue::DIRECTORY)
+        || is_under(house::DIRECTORY)
+        || is_under(desk::DIRECTORY);
     let is_private = is_under(device::DIRECTORY) || is_under(router::DIRECTORY) || is_credential;
     let is_gated = is_private || is_key_file || is_under(RESTORE) || is_under(&staging());
     let is_number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
@@ -499,8 +501,11 @@ mod tests {
             "/data/.r1metal/signal/account",
             "/data/.r1metal/router",
             "/data/.r1metal/router/tunnel",
-            "/data/.r1metal/openai/key",
-            "/data/.r1metal/openai/key.new",
+            "/data/.r1metal/ai/claude",
+            "/data/.r1metal/ai/gemini",
+            "/data/.r1metal/ai/gemini.new",
+            "/data/.r1metal/house/access",
+            "/data/.r1metal/desk/access",
             "/data/.r1metal/wifi",
             "/data/.r1metal/wifi/networks",
             "/data/.r1metal/wifi/secret",
@@ -525,9 +530,9 @@ mod tests {
         for open in [
             "/data/.r1metal/signals",
             "/data/.r1metal/logs/log",
-            "/data/.r1metal/openai",
-            "/data/.r1metal/openai/ledger",
-            "/data/.r1metal/openai/keys",
+            "/data/.r1metal/ai",
+            "/data/.r1metal/ai/ledger",
+            "/data/.r1metal/ai/keys",
             "/data/.r1metal/cell",
             "/data/.r1metal/cell/attaches",
             "/data/.r1metal/wifis",

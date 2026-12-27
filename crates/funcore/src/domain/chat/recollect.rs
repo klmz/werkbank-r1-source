@@ -1,10 +1,10 @@
 //! The day's recollection that settles the robot's memory.
 
 use super::memory::{ALWAYS, Memory, join_day, list_items, split_day, to_bullets};
+use crate::ai::background;
+use crate::ai::models::Thinking;
 use crate::base::time::Moment;
 use crate::domain::paper::sheet::HEAD_END;
-use crate::openai::background;
-use crate::openai::models::Thinking;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

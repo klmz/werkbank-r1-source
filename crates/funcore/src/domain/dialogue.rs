@@ -15,32 +15,31 @@ pub struct Turn {
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Dialogue {
     pub turns: Vec<Turn>,
-    reply_ms: Option<u64>,
+    is_answered: bool,
 }
 
 impl Dialogue {
-    pub(super) fn add_source(&mut self, piece: &str, start_ms: Option<u64>) {
-        let is_next = match (self.reply_ms, start_ms) {
-            (None, _) => false,
-            (Some(_), None) => true,
-            (Some(reply), Some(start)) => start >= reply,
-        };
-        if let Some(turn) = self.turns.last_mut().filter(|_| !is_next) {
+    pub(super) fn add_source(&mut self, piece: &str) {
+        if let Some(turn) = self.turns.last_mut().filter(|_| !self.is_answered) {
             turn.source.push_str(piece);
         } else {
             self.turns.push(Turn { source: piece.into(), translation: String::new() });
-            self.reply_ms = None;
+            self.is_answered = false;
         }
     }
 
-    pub(super) fn add_translation(&mut self, piece: &str, sent_ms: u64) {
-        self.reply_ms = self.reply_ms.or(Some(sent_ms));
+    pub(super) fn add_translation(&mut self, piece: &str) {
         if self.turns.is_empty() {
             self.turns.push(Turn::default());
         }
         if let Some(turn) = self.turns.last_mut() {
             turn.translation.push_str(piece);
         }
+    }
+
+    // Ends what the model said: what is heard from now on is the next remark. One it said nothing to goes on.
+    pub(super) fn end_reply(&mut self) {
+        self.is_answered = self.turns.last().is_some_and(|turn| !turn.translation.is_empty());
     }
 
     /// True once someone spoke whom the translator had to render.
@@ -57,18 +56,22 @@ mod tests {
     fn remarks_from_pieces() {
         let mut dialogue = Dialogue::default();
         assert!(dialogue.turns.is_empty() && !dialogue.has_speech());
-        dialogue.add_translation("Hello, I am ", 400);
-        dialogue.add_translation("the translator.", 900);
+        dialogue.add_translation("Hello, I am ");
+        dialogue.add_translation("the translator.");
+        dialogue.end_reply();
         assert!(!dialogue.has_speech());
-        dialogue.add_source("Wo ist ", Some(6000));
-        dialogue.add_source("der Bahnhof?", Some(6600));
-        dialogue.add_translation("Where is ", 8200);
-        dialogue.add_source(" Bitte.", Some(7400));
-        dialogue.add_translation("the station? Please.", 8900);
-        dialogue.add_source("Over there.", Some(12_000));
-        dialogue.add_translation("Dort dr\u{FC}ben.", 14_000);
-        dialogue.add_source("Thanks", None);
-        dialogue.add_source(" a lot.", None);
+        dialogue.add_source("Wo ist ");
+        dialogue.end_reply();
+        dialogue.add_source("der Bahnhof?");
+        dialogue.add_translation("Where is ");
+        dialogue.add_source(" Bitte.");
+        dialogue.add_translation("the station? Please.");
+        dialogue.end_reply();
+        dialogue.add_source("Over there.");
+        dialogue.add_translation("Dort dr\u{FC}ben.");
+        dialogue.end_reply();
+        dialogue.add_source("Thanks");
+        dialogue.add_source(" a lot.");
         let turn = |source: &str, translation: &str| Turn { source: source.into(), translation: translation.into() };
         assert_eq!(
             dialogue.turns,

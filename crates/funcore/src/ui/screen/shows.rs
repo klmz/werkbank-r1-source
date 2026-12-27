@@ -72,7 +72,7 @@ impl Ui {
             Screen::HouseKeys => Scene::HouseKeys,
             Screen::Desk => Scene::Desk,
             Screen::DeskPage => Scene::DeskPage { is_typing: self.desk.page.is_typing },
-            Screen::DeskPin | Screen::DeskKey => Scene::DeskKeys,
+            Screen::DeskPin => Scene::DeskKeys,
             Screen::Key => self.keying.scene(),
             Screen::Safe => Scene::Safe(self.safe.scene_step()),
         }
@@ -161,7 +161,7 @@ impl Ui {
             Screen::HouseKeys => self.view_house_keys(),
             Screen::Desk => self.view_desk(),
             Screen::DeskPage => self.view_desk_page(word, now_ns),
-            Screen::DeskPin | Screen::DeskKey => self.view_desk_keys(),
+            Screen::DeskPin => self.view_desk_keys(),
             Screen::Key => self.view_key(),
             Screen::Safe => self.view_safe(),
         }

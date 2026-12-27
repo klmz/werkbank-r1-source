@@ -6,8 +6,8 @@ pub mod state;
 
 use super::paper::markdown::Blocks;
 use super::shelf::Shelf;
-use crate::openai::aloud::TASK;
-use crate::openai::ledger::Kind;
+use crate::ai::aloud::STYLE;
+use crate::ai::ledger::Kind;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -23,7 +23,7 @@ pub struct Script {
 impl Script {
     // A whole text.
     fn from_passages(passages: Vec<String>) -> Script {
-        Script { passages, is_growing: false, task: TASK.into() }
+        Script { passages, is_growing: false, task: STYLE.into() }
     }
 
     /// A reply that grows passage by passage, said in the way `task` tells.
@@ -120,7 +120,7 @@ mod tests {
     fn scripts() {
         let text = Script::from_passages(alloc::vec![String::from("One.")]);
         assert!(
-            !text.is_growing && text.task == TASK,
+            !text.is_growing && text.task == STYLE,
             "a whole text is read by the reader's own task, and grows no more"
         );
         let reply = Script::for_reply("Say it.".into());

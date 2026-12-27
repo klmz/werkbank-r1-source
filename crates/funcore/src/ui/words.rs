@@ -1,3 +1,4 @@
+use crate::ai::key::Service;
 use crate::domain::camera::Outcome;
 use crate::domain::cause::Cause;
 use crate::gfx::palette;
@@ -44,7 +45,8 @@ pub(super) const CLOCK_RIGHT: &str = "CLOCK IS RIGHT";
 
 pub(super) const fn cause_word(cause: Cause) -> &'static str {
     match cause {
-        Cause::NoKey => "NO OPENAI KEY",
+        Cause::NoKey(Service::Claude) => "NO CLAUDE KEY",
+        Cause::NoKey(Service::Gemini) => "NO GEMINI KEY",
         Cause::Limit => "LIMIT REACHED",
         Cause::NoNetwork => "NO NETWORK",
         Cause::NoAnswer => "NO ANSWER",

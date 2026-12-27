@@ -4,10 +4,10 @@ pub mod page;
 pub mod state;
 pub mod visit;
 
+use crate::ai::background;
+use crate::ai::chat::request::Location;
+use crate::ai::models::Thinking;
 use crate::codec::http::{SCHEME, Target};
-use crate::openai::background;
-use crate::openai::chat::request::Location;
-use crate::openai::models::Thinking;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

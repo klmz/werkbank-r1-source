@@ -353,7 +353,6 @@ impl App {
         let parts = &self.parts;
         let debts = app::Debts {
             editor: !parts.editor.is_off(),
-            reader: parts.reader.is_owing(),
             chat: parts.chat.is_owing(),
             signal: !parts.signal.is_off(),
             router: parts.router.is_routing(),

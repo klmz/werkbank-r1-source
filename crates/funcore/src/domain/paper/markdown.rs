@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn block_kinds() {
-        let text = "# Note of today\n\nA plan for **Friday**,\nmade by _all_ of us.\n\n---\n\n## Decided ##\n- Go ahead\n  with it\n* `gpt_6` stays\n  - deeper\n1. first\n12) twelfth\n\n#hash and -dash are text\n";
+        let text = "# Note of today\n\nA plan for **Friday**,\nmade by _all_ of us.\n\n---\n\n## Decided ##\n- Go ahead\n  with it\n* `claude_5` stays\n  - deeper\n1. first\n12) twelfth\n\n#hash and -dash are text\n";
         assert_eq!(
             parse(text),
             [
@@ -363,7 +363,7 @@ mod tests {
                 Block::Rule,
                 Block::Heading(2, plain("Decided")),
                 Block::Item { mark: "\u{2022}".into(), depth: 0, text: plain("Go ahead with it") },
-                Block::Item { mark: "\u{2022}".into(), depth: 0, text: plain("gpt_6 stays") },
+                Block::Item { mark: "\u{2022}".into(), depth: 0, text: plain("claude_5 stays") },
                 Block::Item { mark: "\u{2022}".into(), depth: 1, text: plain("deeper") },
                 Block::Item { mark: "1.".into(), depth: 0, text: plain("first") },
                 Block::Item { mark: "12)".into(), depth: 0, text: plain("twelfth") },

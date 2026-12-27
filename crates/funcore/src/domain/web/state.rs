@@ -7,9 +7,6 @@ use crate::net::fetch::MAX_BYTES;
 use alloc::vec::Vec;
 use core::convert::Infallible;
 
-/// The transcriber's prompt for a request said.
-pub const PROMPT: &str = "A request to a web browser: a site's name or address, a topic, a link's number, or \"back\".";
-
 /// The browser's report for the main loop.
 #[derive(Clone)]
 pub struct Report {
@@ -84,8 +81,8 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::fault::Fault;
     use crate::domain::cause::Cause;
-    use crate::openai::fault::Fault;
 
     fn page(title: &str, bytes: usize) -> Page {
         Page { title: title.into(), text: "x".repeat(bytes), ..Page::default() }

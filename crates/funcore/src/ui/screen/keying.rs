@@ -1,6 +1,7 @@
 use super::action::Action;
 use super::bar::BarWords;
 use super::{BACKWARD, View, WindowContent};
+use crate::ai::key::{self, CheckResult, Kept, Report, Service};
 use crate::domain::camera::Viewfinder;
 use crate::domain::cause::Cause;
 use crate::domain::chat::tools::Destination;
@@ -11,19 +12,17 @@ use crate::domain::uses::Use;
 use crate::domain::{desk, house};
 use crate::gfx::Rect;
 use crate::net::wireguard::config::Flaw;
-use crate::openai::key::{self, CheckResult, Report, SCAN_COMMAND};
 use crate::ui::Ui;
 use crate::ui::corner::WIFI_ICON;
 use crate::ui::grid::Grid;
 use crate::ui::item::Item;
 use crate::ui::robot::Reaction;
 use crate::ui::screen::Screen;
-use crate::ui::screen::desk::{PAIRING_OR_KEY, fault_word};
+use crate::ui::screen::desk::{PAIRING_CODE, fault_word};
 use crate::ui::screen::house::TOKEN_OR_ADDRESS;
 use crate::ui::view::lines::List;
 use crate::ui::view::window::Window;
 use crate::ui::words::cause_word;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -33,15 +32,15 @@ const KEY_ICON: &str = icon!("key");
 const FORGET_ICON: &str = icon!("delete");
 const SKIP_ICON: &str = icon!("arrow_forward");
 pub(super) const ICONS: [&str; 5] = [SCAN_ICON, DONE_ICON, KEY_ICON, FORGET_ICON, SKIP_ICON];
-const NAME: &str = "OPENAI KEY";
-const SET_KEY: &str = "SET OPENAI API KEY";
+const NAME: &str = "API KEYS";
+const SET_KEY: &str = "SET THE API KEYS";
 const NONE_YET: &str = "NONE YET";
 const KEPT: &str = "KEPT";
 const KEY_SET: &str = "KEY SET";
 const CONFIG_SET: &str = "CONFIG SET";
 const NOT_A_KEY: &str = "NOT A KEY";
 const NOT_FROM_HOUSE: &str = "NO ADDRESS, NO TOKEN";
-const NOT_FROM_DESK: &str = "NO PAIRING, NO KEY";
+const NOT_FROM_DESK: &str = "NO PAIRING CODE";
 const CODE_REFUSED: &str = "CODE REFUSED";
 const NOT_KEPT: &str = "NOT KEPT";
 const NONE_KNOWN: &str = "NONE KNOWN";
@@ -83,7 +82,7 @@ enum Step {
     Done,
 }
 
-// The window that takes by a scanned code what the device keeps: the key to OpenAI's services, a tunnel's config, the connection to Home Assistant, or the pairing with werkbank.
+// The window that takes by a scanned code what the device keeps: a key to one of the services, a tunnel's config, the connection to Home Assistant, or the pairing with werkbank.
 pub(crate) struct Keying {
     subject: Scan,
     step: Step,
@@ -136,15 +135,19 @@ impl Keying {
 
 fn write_speech(ui: &Ui, text: &mut String) {
     text.push_str(match (ui.keying.subject, &ui.keying.step) {
-        (Scan::Key, Step::Asking) if ui.is_keyed == Some(true) => "My OpenAI key works.",
-        (Scan::Key, Step::Asking) => "I need an OpenAI key.",
+        (Scan::Key, Step::Asking) => match ui.missing_key() {
+            Some(Service::Claude) => "I need a key to Claude.",
+            Some(Service::Gemini) => "I need a key to Gemini.",
+            None => "My keys work.",
+        },
         (Scan::Tunnel, Step::Asking) if ui.has_tunnel == Some(true) => "I keep a tunnel's config.",
         (Scan::Tunnel, Step::Asking) => "I keep no tunnel's config.",
         (Scan::House, Step::Asking) => "I need its address and a token.",
         (Scan::Desk, Step::Asking) => "I need the code on werkbank's page.",
         (Scan::Desk, Step::Keeping) => "I ask werkbank.",
         (_, Step::Scanning) => "Show me the code.",
-        (_, Step::Checking(_)) => "I ask OpenAI.",
+        (_, Step::Checking(key)) if Service::of_key(key) == Some(Service::Gemini) => "I ask Gemini.",
+        (_, Step::Checking(_)) => "I ask Claude.",
         (_, Step::Keeping) => "I keep it.",
         (Scan::Key, Step::Done) => "The key works.",
         (Scan::Tunnel, Step::Done) => "The config is kept.",
@@ -153,15 +156,20 @@ fn write_speech(ui: &Ui, text: &mut String) {
 }
 
 impl Ui {
-    /// Whether an OpenAI key is stored.
-    pub const fn is_keyed(&self) -> Option<bool> {
-        self.is_keyed
+    /// The services whose key is stored.
+    pub const fn kept_keys(&self) -> Option<Kept> {
+        self.kept_keys
+    }
+
+    // The service whose key is asked for next; none while each has one.
+    fn missing_key(&self) -> Option<Service> {
+        self.kept_keys.unwrap_or_default().missing()
     }
 
     /// Takes the key keeper's report; true if the screen changed.
     #[must_use]
     pub fn take_key_report(&mut self, report: &Report, now_ns: u64) -> bool {
-        let is_keyed = report.has_key.is_some_and(|is_keyed| self.set_keyed(is_keyed));
+        let is_keyed = report.kept.is_some_and(|kept| self.set_kept_keys(kept));
         let is_refused = report.is_refused && self.note_key_refused(now_ns);
         let is_checked = report.check.is_some_and(|(check, result)| self.note_key_checked(check, result, now_ns));
         is_keyed || is_refused || is_checked
@@ -172,9 +180,13 @@ impl Ui {
         self.screen == Some(Screen::Key) && self.keying.subject == subject && !self.keying.window.is_closing
     }
 
-    fn set_keyed(&mut self, is_keyed: bool) -> bool {
-        let has_changed = self.is_keyed.replace(is_keyed) != Some(is_keyed);
-        if !is_keyed {
+    fn set_kept_keys(&mut self, kept: Kept) -> bool {
+        let has_changed = self.kept_keys.replace(kept) != Some(kept);
+        if !kept.is_whole() {
+            if has_changed && self.does_window_ask(Scan::Key) && self.keying.step == Step::Asking {
+                self.lay_key();
+                return true;
+            }
             return self.keep_asking();
         }
         self.keying.is_skipped = false;
@@ -211,7 +223,7 @@ impl Ui {
     }
 
     fn may_key_be_left(&self) -> bool {
-        self.is_keyed != Some(false) || self.keying.is_skipped
+        self.kept_keys.is_none_or(Kept::is_whole) || self.keying.is_skipped
     }
 
     // True while the key's window is open and may not be left; the tunnel's may always.
@@ -255,7 +267,7 @@ impl Ui {
         self.scan_key();
     }
 
-    // Takes what pairing by the code the window read, or keeping the key on it, came to; true if the screen changed.
+    // Takes what pairing by the code the window read, came to; true if the screen changed.
     pub(super) fn note_desk_kept(&mut self, result: &Result<(), desk::Fault>, now_ns: u64) -> bool {
         if !self.does_window_ask(Scan::Desk) || self.keying.step != Step::Keeping {
             return false;
@@ -298,24 +310,36 @@ impl Ui {
 
     pub(crate) fn key_item(&self, index: usize) -> Option<Item> {
         match (self.keying.subject, &self.keying.step, index) {
-            (Scan::Key, Step::Done, 0) => Some(Item::new("DONE", "THE KEY WORKS").with_icon(DONE_ICON)),
+            (Scan::Key, Step::Done, 0) => Some(Item::new("DONE", self.key_need()).with_icon(DONE_ICON)),
             (Scan::Tunnel, Step::Done, 0) => Some(Item::new("DONE", "THE CONFIG IS KEPT").with_icon(DONE_ICON)),
             (Scan::House, Step::Done, 0) => Some(Item::new("DONE", self.house_need()).with_icon(DONE_ICON)),
             (Scan::Desk, Step::Done, 0) => Some(Item::new("DONE", self.desk_need()).with_icon(DONE_ICON)),
             (_, Step::Done, _) => None,
             (Scan::Key, _, SCAN_LINE) => {
-                Some(Item::lead(SCAN_CODE, format!("MADE BY {SCAN_COMMAND}")).with_icon(SCAN_ICON))
+                let of = match self.missing_key() {
+                    Some(Service::Claude) => "OF A CLAUDE KEY",
+                    Some(Service::Gemini) => "OF A GEMINI KEY",
+                    None => "OF EITHER KEY",
+                };
+                Some(Item::lead(SCAN_CODE, of).with_icon(SCAN_ICON))
             }
             (Scan::Key, _, OTHER_LINE) => {
                 let known = self.networks.first_known();
                 Some(Item::lead("WIFI", if known.is_empty() { NONE_KNOWN } else { known }).with_icon(WIFI_ICON))
             }
-            (Scan::Key, _, SKIP_LINE) if !self.may_key_be_left() => {
-                Some(Item::new("GO ON WITHOUT", "NO ROBOT, NO SPEECH").with_icon(SKIP_ICON))
-            }
+            (Scan::Key, _, SKIP_LINE) if !self.may_key_be_left() => Some(
+                Item::new(
+                    "GO ON WITHOUT",
+                    match self.missing_key() {
+                        Some(Service::Gemini) => "NO SPEECH, NO PICTURES",
+                        _ => "NO ROBOT, NO SUMMARIES",
+                    },
+                )
+                .with_icon(SKIP_ICON),
+            ),
             (Scan::Tunnel, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, "OF A WIREGUARD CONFIG").with_icon(SCAN_ICON)),
             (Scan::House, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, TOKEN_OR_ADDRESS).with_icon(SCAN_ICON)),
-            (Scan::Desk, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, PAIRING_OR_KEY).with_icon(SCAN_ICON)),
+            (Scan::Desk, _, SCAN_LINE) => Some(Item::lead(SCAN_CODE, PAIRING_CODE).with_icon(SCAN_ICON)),
             (Scan::Tunnel, _, OTHER_LINE) if self.has_tunnel == Some(true) => {
                 Some(Item::lead(scene::FORGET, "THE CONFIG THAT IS KEPT").with_icon(FORGET_ICON))
             }
@@ -324,7 +348,21 @@ impl Ui {
     }
 
     pub(super) fn set_key_item(&self) -> Item {
-        Item::lead(SET_KEY, if self.is_keyed == Some(true) { KEPT } else { NONE_YET }).with_icon(KEY_ICON)
+        let word = match self.missing_key() {
+            None => KEPT,
+            _ if self.kept_keys.unwrap_or_default() == Kept::default() => NONE_YET,
+            Some(service) => cause_word(Cause::NoKey(service)),
+        };
+        Item::lead(SET_KEY, word).with_icon(KEY_ICON)
+    }
+
+    // What the window tells of a key that works: which one it asks for next.
+    fn key_need(&self) -> &'static str {
+        match self.missing_key() {
+            Some(Service::Claude) => "NOW A CLAUDE KEY",
+            Some(Service::Gemini) => "NOW A GEMINI KEY",
+            None => "THE KEYS WORK",
+        }
     }
 
     // What the tunnel's line tells: whether a config is kept.
@@ -488,9 +526,9 @@ impl Ui {
     }
 
     fn take_desk_scan(&mut self, code: &[u8], now_ns: u64) {
-        match core::str::from_utf8(code).ok().and_then(desk::Piece::parse) {
-            Some(piece) => {
-                self.desk.orders.push(desk::Order::Keep(piece));
+        match core::str::from_utf8(code).ok().and_then(desk::Pairing::parse) {
+            Some(pairing) => {
+                self.desk.orders.push(desk::Order::Keep(pairing));
                 (self.keying.step, self.keying.failure) = (Step::Keeping, None);
             }
             None => {
@@ -583,7 +621,7 @@ impl Ui {
 
     pub(super) fn view_key(&self) -> View<'_> {
         let is_kept = match self.keying.subject {
-            Scan::Key => self.is_keyed == Some(true),
+            Scan::Key => self.kept_keys.is_some_and(Kept::is_whole),
             Scan::Tunnel => self.has_tunnel == Some(true),
             Scan::House => self.is_house_ready(),
             Scan::Desk => self.is_desk_paired(),

@@ -3,10 +3,10 @@
 pub mod session;
 pub mod state;
 
+use crate::ai::models::interpreter;
 use crate::base::time::span_of;
 use crate::hw::sound::record::Settle;
 use crate::hw::sound::{PEAK_FLOOR, card, peak};
-use crate::openai::models::interpreter;
 use alloc::collections::VecDeque;
 use core::iter::repeat_n;
 use core::time::Duration;

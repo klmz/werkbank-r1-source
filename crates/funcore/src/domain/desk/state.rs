@@ -1,5 +1,5 @@
 use super::{
-    Access, Ask, Contents, Fault, Message, Piece, Place, Project, Proposal, Standing, read_contents, read_messages,
+    Access, Ask, Contents, Fault, Message, Pairing, Place, Project, Proposal, Standing, read_contents, read_messages,
     read_projects, read_proposal,
 };
 use crate::net::call::Call;
@@ -16,7 +16,7 @@ const RETRY_S: u64 = 30;
 /// An order of the owner's.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Order {
-    Keep(Piece),
+    Keep(Pairing),
     Forget,
     Say { project: String, thread: u64, text: String },
     Approve { project: String, id: u64, revision: u64, pin: String },
@@ -34,7 +34,7 @@ pub struct Look {
 pub enum Task {
     // Reads what is kept.
     Read,
-    Keep(Piece),
+    Keep(Pairing),
     Forget,
     Say(Call),
     Approve(Call),
@@ -135,11 +135,6 @@ impl State {
     /// True while nothing is under way or ordered, so that the device may suspend.
     pub fn is_off(&self) -> bool {
         !self.is_busy && self.orders.is_empty()
-    }
-
-    /// What is kept, for a piece to be taken in.
-    pub fn access(&self) -> Access {
-        self.access.clone()
     }
 
     fn look(&self) -> Option<Look> {
@@ -287,7 +282,7 @@ pub(in crate::domain::desk) mod tests {
 
     pub(in crate::domain::desk) fn paired() -> Access {
         let token = format!(r#"{{"token":"wbr_{}","name":"Rabbit R1"}}"#, "a".repeat(43));
-        Access::default().with_pairing("https://desk.example.org/r1", token.as_bytes()).unwrap()
+        Access::from_pairing("https://desk.example.org/r1", token.as_bytes()).unwrap()
     }
 
     fn ready() -> State {
@@ -376,16 +371,16 @@ pub(in crate::domain::desk) mod tests {
         let mut state = State::default();
         state.end_read(Access::default());
         let code = format!("https://desk.example.org/r1 wbp_{}", "b".repeat(43));
-        state.order(Order::Keep(Piece::parse(&code).unwrap()));
-        assert!(matches!(state.next(0), Next::Do(Task::Keep(Piece::Pairing { .. }))));
+        state.order(Order::Keep(Pairing::parse(&code).unwrap()));
+        assert!(matches!(state.next(0), Next::Do(Task::Keep(Pairing { .. }))));
         state.end_keep(Err(Fault::Told("Too old.".into())));
         let report = state.take_report();
         assert_eq!(report.kept, Some(Err(Fault::Told("Too old.".into()))));
-        state.end_keep(Ok(paired().with_voice("sk_x".into())));
+        state.end_keep(Ok(paired()));
         let report = state.take_report();
-        assert_eq!(report.standing, Some(Standing { is_paired: true, has_voice: true }));
+        assert_eq!(report.standing, Some(Standing { is_paired: true }));
         state.end_forget(false);
-        assert_eq!(state.access(), paired().with_voice("sk_x".into()));
+        assert_eq!(state.access, paired());
         state.end_forget(true);
         assert_eq!(state.take_report().standing, Some(Standing::default()));
     }

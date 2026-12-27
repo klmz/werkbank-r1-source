@@ -1,13 +1,13 @@
 use super::Robot;
+use crate::ai::image;
 use crate::net::web;
-use crate::openai::image;
 use crate::voiced::Shared;
 use crate::wifi::radio::NetworkDown;
 use crate::{clock, log};
+use r1_funcore::ai::fault::Fault;
 use r1_funcore::codec::http::Target;
 use r1_funcore::domain::chat::picture::{Call, Errand, HEADERS, Outcome, Step, to_made_line};
 use r1_funcore::net::fetch::{Fetched, check_head};
-use r1_funcore::openai::fault::Fault;
 use r1_funcore::storage::CHAT_TALK;
 use std::io;
 

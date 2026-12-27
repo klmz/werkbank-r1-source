@@ -3,6 +3,8 @@
 pub mod state;
 
 use super::settings::Settings;
+use crate::ai::background;
+use crate::ai::models::Thinking;
 use crate::base::json::{number_at, text_at, unescape, value_at};
 use crate::base::lines::{last_value, values};
 use crate::base::text::{to_matched, to_one_line};
@@ -10,8 +12,6 @@ use crate::base::time::offset::{to_local, to_utc};
 use crate::base::time::stamp::parse_iso_day;
 use crate::base::time::{Moment, SECONDS_PER_MINUTE, next_of_day, parse_minute_of_day, to_duration_text};
 use crate::hw::sound::playback::{MemoryFile, Playback};
-use crate::openai::background;
-use crate::openai::models::Thinking;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -22,8 +22,8 @@ pub(crate) const RING_S: u64 = 5 * SECONDS_PER_MINUTE;
 const RING: &[u8] = include_bytes!("../../../assets/bell/ring.m4a");
 const SET_NAME: &str = "set_reminder";
 const CANCEL_NAME: &str = "cancel_reminder";
-const SET_REMINDER: &str = r#"{"type":"function","name":"set_reminder","description":"Have the device ring: an alarm, a reminder or a timer, as many of each as the user wants. For a time give at as HH:MM of the device's clock, and on as YYYY-MM-DD for a day, or on null for the next time the clock shows it; for a timer give in_seconds, its length, with at and on null. text is what the ring is for, a few words the screen shows as it rings, or null. Every message of the user begins with the device's date and time: work a day like tomorrow or next Friday out from it. The answer names the moment that is set: tell it to the user, and where it is not what they meant, cancel it and set it anew.","strict":true,"parameters":{"type":"object","properties":{"on":{"type":["string","null"]},"at":{"type":["string","null"]},"in_seconds":{"type":["integer","null"]},"text":{"type":["string","null"]}},"required":["on","at","in_seconds","text"],"additionalProperties":false}}"#;
-const CANCEL_REMINDER: &str = r#"{"type":"function","name":"cancel_reminder","description":"Cancel an alarm, a reminder or a timer that is set. which is text only its own text holds, its time as HH:MM or as YYYY-MM-DD HH:MM, the word alarm, reminder or timer where one alone is of that kind, or all for every one. The answer says what was cancelled, or lists what is set where which names none of them or more than one.","strict":true,"parameters":{"type":"object","properties":{"which":{"type":"string"}},"required":["which"],"additionalProperties":false}}"#;
+const SET_REMINDER: &str = r#"{"name":"set_reminder","description":"Have the device ring: an alarm, a reminder or a timer, as many of each as the user wants. For a time give at as HH:MM of the device's clock, and on as YYYY-MM-DD for a day, or on null for the next time the clock shows it; for a timer give in_seconds, its length, with at and on null. text is what the ring is for, a few words the screen shows as it rings, or null. Every message of the user begins with the device's date and time: work a day like tomorrow or next Friday out from it. The answer names the moment that is set: tell it to the user, and where it is not what they meant, cancel it and set it anew.","input_schema":{"type":"object","properties":{"on":{"type":["string","null"]},"at":{"type":["string","null"]},"in_seconds":{"type":["integer","null"]},"text":{"type":["string","null"]}},"required":["on","at","in_seconds","text"],"additionalProperties":false}}"#;
+const CANCEL_REMINDER: &str = r#"{"name":"cancel_reminder","description":"Cancel an alarm, a reminder or a timer that is set. which is text only its own text holds, its time as HH:MM or as YYYY-MM-DD HH:MM, the word alarm, reminder or timer where one alone is of that kind, or all for every one. The answer says what was cancelled, or lists what is set where which names none of them or more than one.","input_schema":{"type":"object","properties":{"which":{"type":"string"}},"required":["which"],"additionalProperties":false}}"#;
 // The declarations of the two functions a model changes the bell by.
 pub(super) const FUNCTIONS: [&str; 2] = [SET_REMINDER, CANCEL_REMINDER];
 const TASK: &str = include_str!("../../../assets/bell/request.txt");

@@ -1,10 +1,13 @@
+use crate::ai::Account;
 use crate::log;
 use crate::media::still;
 use crate::net::web;
-use crate::openai::Account;
 use crate::sys::{self, lock};
 use crate::voiced::{Part, Shared, Worker};
 use crate::wifi::radio::{Hold, NetworkDown, Online};
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
+use r1_funcore::ai::transcript::Subject;
 use r1_funcore::base::language::Language;
 use r1_funcore::base::pixel::PixelFormat;
 use r1_funcore::codec::http::{GET, POST, Target};
@@ -17,8 +20,6 @@ use r1_funcore::gfx::Picture;
 use r1_funcore::gfx::palette::Roles;
 use r1_funcore::net::fetch::check_plain;
 use r1_funcore::net::tls::Purpose;
-use r1_funcore::openai::fault::Fault;
-use r1_funcore::openai::transcript::Subject;
 use std::ffi::CStr;
 use std::io;
 use std::sync::Mutex;
@@ -81,7 +82,7 @@ impl Worker for Searcher {
     const DOWN: fn(&Hold) -> &NetworkDown = Hold::down;
 
     fn stay(&self, shared: &Shared<Self>, needs_key: bool) -> Result<Hold, Fault> {
-        if needs_key { shared.account.hold() } else { self.online.hold() }
+        if needs_key { shared.account.hold(Service::Gemini) } else { self.online.hold() }
     }
 
     fn turn(&self, shared: &Shared<Self>, stay: &mut Option<Hold>, queries: Vec<Query>) {
@@ -105,9 +106,8 @@ impl Searcher {
 
     fn find(&self, shared: &Shared<Self>, query: Query, down: &NetworkDown) -> Result<Option<Article>, Fault> {
         let language = shared.board.lock().job.language;
-        let prompt = pokedex::prompt(language);
-        let subject = (Subject::PokedexName, prompt.as_str());
-        let said = shared.write_down(query, down, subject, "pokedex: the name said is not written down", None)?;
+        let subject = (Subject::PokedexName, &[][..]);
+        let said = shared.write_down(query, down, subject, "pokedex: the name said is not written down")?;
         shared.board.tell(Voice::begin_search);
         self.search(&said, language, || shared.board.lock().job.roles, down)
     }

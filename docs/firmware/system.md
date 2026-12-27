@@ -7,7 +7,7 @@
 `crates/impshell/src/main.rs`, `pid1.rs`:
 
 1. Its standard file descriptors are `/dev/null` (kernel patch `0074`).
-2. It reads `flashed` from the ramdisk root before logging anything: the flash's stamp, its logging level ([Logs](logs.md#the-logging-switch)) and the OpenAI key given with it ([OpenAI](../app/openai.md#the-key)). If the flash chose logging off, process 1 logs nothing from the start.
+2. It reads `flashed` from the ramdisk root before logging anything: the flash's stamp, its logging level ([Logs](logs.md#the-logging-switch)) and the keys given with it ([Services](../app/services.md#the-keys)). If the flash chose logging off, process 1 logs nothing from the start.
 3. It mounts the kernel filesystems, sets `printk.silent` if the flash chose off, writes `on` to `/proc/sys/kernel/printk_devkmsg` and writes the kernel's TCP settings ([Network](network.md#connections-and-tls)).
 4. It restarts the device where a cable switched it on and the bootloader booted it to charge: boot mode 8 or 9 in `/proc/device-tree/chosen/atag,boot` with `androidboot.bootreason=usb` (`r1_funcore::domain::pid1`). That boot's kernel powers off when the cable is pulled ([Power](../hardware/power.md#charger)); the restart's reason is `reboot`, and it boots in mode 0 with the cable attached.
 5. It creates every device node listed under `/sys/dev` (`CONFIG_DEVTMPFS` is off).
@@ -31,7 +31,7 @@
 | `accelerometer` | switches the sensor on and off for the main loop; [Accelerometer](#accelerometer) | lowest |
 | `storage` | finds, formats and mounts the data partition, opens the safe and brings what was kept plain under its key, then serves changes of the passphrase for as long as the app runs; [Storage](storage.md#the-safe) | ordinary |
 | `settings` | reads the settings, the bell, the rundowns the owner keeps and the known networks once the partition is mounted; writes them on change, and appends each deed done to the uses | ordinary |
-| `keys` | reports whether an OpenAI key is stored; checks and stores a key read from a QR code or sent by the console; [OpenAI](../app/openai.md#the-key) | ordinary |
+| `keys` | reports which keys to the services are stored; checks and stores a key read from a QR code or sent by the console; [Services](../app/services.md#the-keys) | ordinary |
 | `drive`, `drive fuse` | the USB drive's medium, and the answers to the kernel's reads of it; [Storage](storage.md#usb-drive) | ordinary |
 | `radio`, `radio power` | the radio core and the stay in a network; [Network](network.md) | ordinary |
 | `ccci_mdinit`, `modem monitor`, `modem rpc` | start the modem while mobile data is wanted, serve its files and AT channel; answer the kernel's monitor; answer the modem's RPC; [Modem](../hardware/modem.md#in-r1metal) | ordinary |

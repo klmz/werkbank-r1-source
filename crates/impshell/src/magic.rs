@@ -1,13 +1,14 @@
+use crate::ai::{self, Account};
 use crate::backlog::Worker;
 use crate::log;
-use crate::openai::{self, Account};
 use crate::storage::Data;
 use crate::sync::Board;
 use crate::sys;
+use r1_funcore::ai::fault::Fault;
+use r1_funcore::ai::key::Service;
 use r1_funcore::domain::magic::{
     self, DIRECTORY, MAX_PARALLEL, Order, Outcome, Progress, Report, Stage, State, Timings,
 };
-use r1_funcore::openai::fault::Fault;
 use r1_funcore::storage::paths::Listed;
 use std::io;
 use std::os::fd::RawFd;
@@ -48,11 +49,11 @@ impl Shared {
             return Ok(Outcome::Needless);
         };
         let (result, mut timings) = worker.ask_last(|slot| {
-            let hold = self.account.keep_hold(slot);
+            let hold = self.account.keep_hold(Service::Gemini, slot);
             let down = hold.inspect_err(|fault| log!("{}", magic::to_unheld_line(photo, fault)))?;
             let mut timings = Timings { joined: start.elapsed(), bytes: picture.len(), ..Timings::default() };
             self.set_stage(photo, Stage::Joined);
-            let result = openai::image::redraw(&self.account, &down, &picture, |step| {
+            let result = ai::image::redraw(&self.account, &down, &picture, |step| {
                 timings.note(step, start.elapsed());
                 self.set_stage(photo, Stage::from(step));
             });

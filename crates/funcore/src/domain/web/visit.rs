@@ -2,11 +2,11 @@
 
 use super::page::{Page, read_document, to_read_line, to_unread_line};
 use super::{Reply, Request, parse, read_reply, to_input, to_page_input};
+use crate::ai::fault::Fault;
 use crate::base::text::has_words;
 use crate::codec::http::Target;
 use crate::domain::voice::Phase;
 use crate::net::fetch::{Fetched, MAX_HOPS};
-use crate::openai::fault::Fault;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

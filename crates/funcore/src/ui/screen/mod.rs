@@ -121,11 +121,10 @@ pub(super) enum Screen {
     House,
     // The keys a card's value or Home Assistant's address is typed on.
     HouseKeys,
-    // werkbank: its projects or what stands in one, the page of a thread or a proposal, the PIN that approves one, and the voice key.
+    // werkbank: its projects or what stands in one, the page of a thread or a proposal, and the PIN that approves one.
     Desk,
     DeskPage,
     DeskPin,
-    DeskKey,
     Key,
     Safe,
 }
@@ -138,7 +137,7 @@ impl Screen {
             Screen::Rundown => Screen::Rundowns,
             Screen::Spelling => Screen::Spellings,
             Screen::HouseKeys => Screen::House,
-            Screen::DeskPage | Screen::DeskKey => Screen::Desk,
+            Screen::DeskPage => Screen::Desk,
             Screen::DeskPin => Screen::DeskPage,
             Screen::Spending => Screen::Cost,
             Screen::Share => Screen::Spending,
@@ -158,7 +157,7 @@ impl Screen {
             Screen::Pin => Some(KeyboardId::Pin),
             Screen::Spelling => Some(KeyboardId::Spelling),
             Screen::HouseKeys => Some(KeyboardId::House),
-            Screen::DeskPin | Screen::DeskKey => Some(KeyboardId::DeskKeys),
+            Screen::DeskPin => Some(KeyboardId::DeskKeys),
             Screen::CallSearch => Some(KeyboardId::CallSearch),
             _ => None,
         }

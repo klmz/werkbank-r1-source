@@ -274,8 +274,7 @@ impl Ui {
                 | Screen::CallSearch
                 | Screen::HouseKeys
                 | Screen::DeskPage
-                | Screen::DeskPin
-                | Screen::DeskKey,
+                | Screen::DeskPin,
             ) => {}
             Some(Screen::Signal) => self.pick_signal(),
             Some(Screen::Calls) => self.pick_call(),

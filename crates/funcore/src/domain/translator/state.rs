@@ -1,9 +1,9 @@
 //! State shared by the translator's thread and the main loop.
 
+use crate::ai::fault::Ending;
 use crate::base::handoff::Request;
 use crate::domain::dialogue::{Dialogue, Turn};
 use crate::domain::voice::Phase;
-use crate::openai::fault::Ending;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -90,14 +90,19 @@ impl State {
         core::mem::replace(&mut self.report.session, session) != session
     }
 
-    pub fn add_source(&mut self, piece: &str, start_ms: Option<u64>) {
-        self.dialogue.add_source(piece, start_ms);
+    pub fn add_source(&mut self, piece: &str) {
+        self.dialogue.add_source(piece);
         self.note_change();
     }
 
-    pub fn add_translation(&mut self, piece: &str, sent_ms: u64) {
-        self.dialogue.add_translation(piece, sent_ms);
+    pub fn add_translation(&mut self, piece: &str) {
+        self.dialogue.add_translation(piece);
         self.note_change();
+    }
+
+    /// The model has said what it had to say to the last remark.
+    pub fn end_reply(&mut self) {
+        self.dialogue.end_reply();
     }
 
     // A piece changes the last turn alone, which an earlier change may have come before.
@@ -144,7 +149,7 @@ mod tests {
         let mut state = State::default();
         state.set_wanted(Some(4));
         assert!(state.is_wanted(4) && !state.is_wanted(5));
-        let ending = Ending::Failed(crate::openai::fault::Fault::Temporary("gone".into()));
+        let ending = Ending::Failed(crate::ai::fault::Fault::Temporary("gone".into()));
         assert!(state.end(4, &ending));
         assert_eq!(state.take_report().session, Some((4, Phase::Failed(Cause::SessionFailed))));
         assert!(state.end(5, &ending));
@@ -164,8 +169,9 @@ mod tests {
         let mut state = State::default();
         state.begin(7);
         assert!(state.set_session(7, Phase::Listening) && !state.set_session(7, Phase::Listening));
-        state.add_source("Wo ist ", Some(10));
-        state.add_translation("Where is", 20);
+        state.add_source("Wo ist ");
+        state.add_translation("Where is");
+        state.end_reply();
         state.note_kept("t".into());
         assert_eq!(
             state.take_report(),
@@ -188,14 +194,16 @@ mod tests {
         state.begin(7);
         let changed = |state: &mut State| state.take_report().remarks.map(|remarks| (remarks.first, remarks.turns));
         let turn = |source: &str, translation: &str| Turn { source: source.into(), translation: translation.into() };
-        state.add_source("Wo ist ", Some(10));
+        state.add_source("Wo ist ");
         assert_eq!(changed(&mut state), Some((0, alloc::vec![turn("Wo ist ", "")])));
-        state.add_translation("Where is", 20);
+        state.add_translation("Where is");
+        state.end_reply();
         assert_eq!(changed(&mut state), Some((0, alloc::vec![turn("Wo ist ", "Where is")])), "the turn that grew");
-        state.add_source("Danke", Some(30));
+        state.add_source("Danke");
         assert_eq!(changed(&mut state), Some((1, alloc::vec![turn("Danke", "")])), "a new one alone");
-        state.add_translation("Thanks", 40);
-        state.add_source("Bitte", Some(50));
+        state.add_translation("Thanks");
+        state.end_reply();
+        state.add_source("Bitte");
         assert_eq!(
             changed(&mut state),
             Some((1, alloc::vec![turn("Danke", "Thanks"), turn("Bitte", "")])),

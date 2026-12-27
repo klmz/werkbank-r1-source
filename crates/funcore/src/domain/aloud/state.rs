@@ -2,9 +2,9 @@
 
 use super::reading::Reading;
 use super::{ReadingSource, Script, Words};
+use crate::ai::fault::Ending;
 use crate::base::handoff::Request;
 use crate::domain::voice::Phase;
-use crate::openai::fault::Ending;
 
 /// A reading the reader is wanted for.
 pub struct ReadingRequest<'a> {
@@ -35,8 +35,6 @@ pub struct State {
     reply: Option<(u32, Script)>,
     heard: Option<(u32, usize)>,
     is_held: bool,
-    /// A passage is on its way whose cost the service has not told.
-    pub is_owing: bool,
     pub report: Report,
 }
 
@@ -127,11 +125,6 @@ impl State {
         is_news
     }
 
-    /// Notes whether a cost is owed; true once one that was is paid, since the network may go then.
-    pub fn set_owing(&mut self, is_owing: bool) -> bool {
-        core::mem::replace(&mut self.is_owing, is_owing) && !is_owing
-    }
-
     /// The reading the thread is to hold next, with what it says.
     pub fn next_reading(&mut self) -> Option<((u32, ReadingSource), Script)> {
         let reading = self.request.next_new()?;
@@ -197,8 +190,8 @@ mod tests {
 
     #[test]
     fn reading_phases() {
+        use crate::ai::fault::Fault;
         use crate::domain::cause::Cause;
-        use crate::openai::fault::Fault;
         let (passages, mut state) = ([String::from("One.")], State::default());
         state.set_wanted(request(1, false, &passages));
         assert!(state.begin((1, TEXT)) && state.note_voice((1, TEXT)) && !state.note_voice((1, TEXT)));
@@ -208,13 +201,6 @@ mod tests {
         state.set_wanted(None);
         assert!(state.end((1, TEXT), &ending));
         assert_eq!(state.report.text, Some((1, TEXT, Phase::Idle)), "one let go of is no failure");
-    }
-
-    #[test]
-    fn paid_cost_wakes() {
-        let mut state = State::default();
-        assert!(!state.set_owing(true) && state.is_owing);
-        assert!(state.set_owing(false) && !state.set_owing(false));
     }
 
     #[test]

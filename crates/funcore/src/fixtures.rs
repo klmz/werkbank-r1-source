@@ -1,5 +1,9 @@
 extern crate std;
 
+use crate::ai::chat::request::Location;
+use crate::ai::key;
+use crate::ai::ledger::{self, Ledger};
+use crate::ai::models::Model;
 use crate::base::time::Moment;
 use crate::domain::bell::{self, Bell};
 use crate::domain::chat::InputKind;
@@ -9,7 +13,6 @@ use crate::domain::chat::thread::{RobotState, Thread};
 use crate::domain::chat::transcript::{self, Entry, EntryKind};
 use crate::domain::dialogue::Turn;
 use crate::domain::flash::Flash;
-use crate::domain::news::rundowns::Rundowns;
 use crate::domain::news::silent::Silent;
 use crate::domain::news::topics::Topics;
 use crate::domain::paper::pages;
@@ -22,10 +25,6 @@ use crate::gfx::theme::Theme;
 use crate::hw::power::battery;
 use crate::hw::power::battery::usage::{self, Usage};
 use crate::logs::{self, Crashes, Logging, lines};
-use crate::openai::chat::request::Location;
-use crate::openai::key;
-use crate::openai::ledger::{self, Ledger};
-use crate::openai::models::{Model, interpreter};
 use crate::signal::device::{self, Device};
 use crate::storage::safe;
 use crate::wifi::known::Known;
@@ -182,16 +181,16 @@ fn notes_round_trip() {
         Turn { source: "Straight ahead.".into(), translation: String::new() },
         Turn { source: String::new(), translation: "Geradeaus.".into() },
     ];
-    let remarks = text("notes/remarks.md").replace("`gpt-live-1`", &std::format!("`{}`", interpreter::MODEL));
+    let remarks = text("notes/remarks.md");
     assert_eq!(
         sheet::to_remarks_file(STEM, 130, &turns),
         remarks,
         "the earlier firmware's file, by the model that hears now"
     );
     let summary = text("notes/note_summary.md");
-    assert_eq!(sheet::to_summary_file(Subject::Note(STEM, 75), GIST, Model::Luna), summary);
+    assert_eq!(sheet::to_summary_file(Subject::Note(STEM, 75), GIST, Model::Haiku), summary);
     assert_eq!(sheet::body(&summary), GIST.trim());
-    assert_eq!(sheet::to_summary_file(Subject::Talk(STEM), GIST, Model::Luna), text("notes/talk_summary.md"));
+    assert_eq!(sheet::to_summary_file(Subject::Talk(STEM), GIST, Model::Haiku), text("notes/talk_summary.md"));
     let file = pages::to_pages(Subject::Note(STEM, 75), GIST, Some((NOW, 120)), &Roles::at(STANDARD));
     assert!(file == bytes("notes/note_summary.pdf"), "the pages are the kept pages");
 }
@@ -199,28 +198,15 @@ fn notes_round_trip() {
 #[test]
 fn news_round_trip() {
     let news = Subject::Rundown(DAY, "news", SOURCES);
-    assert_eq!(sheet::to_summary_file(news, GIST, Model::Luna), text("news/rundown.md"));
+    assert_eq!(sheet::to_summary_file(news, GIST, Model::Haiku), text("news/rundown.md"));
     let finance = Subject::Rundown(DAY, "finance", SOURCES);
-    assert_eq!(sheet::to_summary_file(finance, GIST, Model::Luna), text("news/finance.md"));
+    assert_eq!(sheet::to_summary_file(finance, GIST, Model::Haiku), text("news/finance.md"));
     assert!(pages::to_pages(news, GIST, None, &Roles::at(STANDARD)) == bytes("news/rundown.pdf"));
-    let file = text("news/pending");
-    let rundowns = Rundowns::parse(&file);
-    let entries: Vec<(&str, &str, u64, &str)> = rundowns
-        .entries
-        .iter()
-        .map(|entry| (entry.topic.as_str(), entry.name.as_str(), entry.at_s, entry.day.as_str()))
-        .collect();
-    assert_eq!(
-        entries,
-        [("finance", "resp_0a1B-2c_3", 1_792_000_000, "20261014"), ("news", "resp_9", 1_792_000_001, "20261014")]
-    );
-    assert_eq!(rundowns.entries[0].sources, SOURCES);
-    assert_eq!(rundowns.to_text(), file);
 }
 
 #[test]
 fn ledger_and_key_round_trip() {
-    let file = text("openai/book");
+    let file = text("ai/book");
     let with_later: String = file.lines().map(|line| std::format!("{line} 0 0 0 0 0 0 0 0\n")).collect();
     assert_eq!(
         Ledger::parse(&file).to_text(),
@@ -228,9 +214,9 @@ fn ledger_and_key_round_trip() {
         "what the earlier firmware kept, and behind each month the browser's two kinds, the bell's and the conversation's pictures, which it did not have"
     );
     assert_eq!(Ledger::parse(&with_later).to_text(), with_later);
-    let file = text("openai/key");
-    assert_eq!(key::parse_file(&file), Some("sk-proj-Fake0Key_-9"));
-    assert_eq!(key::to_file_text("sk-proj-Fake0Key_-9"), file);
+    let file = text("ai/key");
+    assert_eq!(key::parse_file(&file), Some("sk-ant-Fake0Key_-9"));
+    assert_eq!(key::to_file_text("sk-ant-Fake0Key_-9"), file);
 }
 
 #[test]
@@ -259,7 +245,7 @@ fn flash_round_trip() {
     let file = text("flashed");
     let flash = Flash::parse(&file).expect("a flash");
     assert_eq!((flash.stamp, flash.logging), (9, Logging::Off));
-    assert_eq!(flash.key.as_deref(), Some("sk-proj-Fake0Key_-9"));
+    assert_eq!(flash.keys, ["sk-ant-Fake0Key_-9"]);
     assert_eq!(flash.to_text(), file);
 }
 
@@ -290,7 +276,7 @@ fn file_paths_stable() {
     use crate::cell;
     use crate::domain::{chat, desk, flash, house, hue, magic, news, router, settings, signal};
     use crate::net::wireguard;
-    use crate::storage::{CHAT, CHAT_DAYS, CHAT_PRIVATE, CHAT_TALK, INTERFACE, OPENAI, PICTURE_EXTENSION};
+    use crate::storage::{AI, CHAT, CHAT_DAYS, CHAT_PRIVATE, CHAT_TALK, INTERFACE, PICTURE_EXTENSION};
     use crate::wifi::{self, known, places, station};
     let files = [
         (cell::DIRECTORY, cell::sim::FILE, ".r1metal/cell/sim"),
@@ -310,13 +296,13 @@ fn file_paths_stable() {
         (wifi::DIRECTORY, places::PLACE_FILE, ".r1metal/wifi/place"),
         (place::DIRECTORY, place::OFFSET_FILE, ".r1metal/clock/place"),
         (place::DIRECTORY, place::LOCATION_FILE, ".r1metal/clock/where"),
-        (OPENAI, key::FILE, ".r1metal/openai/key"),
-        (OPENAI, ledger::FILE, ".r1metal/openai/ledger"),
+        (AI, key::Service::Claude.to_file(), ".r1metal/ai/claude"),
+        (AI, key::Service::Gemini.to_file(), ".r1metal/ai/gemini"),
+        (AI, ledger::FILE, ".r1metal/ai/ledger"),
         (CHAT_PRIVATE, chat::STATE_FILE, ".r1metal/chat/state"),
         (CHAT_PRIVATE, chat::THREAD_FILE, ".r1metal/chat/thread"),
         (magic::DIRECTORY, &magic::to_waiting_name("20261009_193512"), ".r1metal/magic/20261009_193512.jpg"),
         (news::STATE_DIR, news::editor::TRIED_FILE, ".r1metal/news/tried"),
-        (news::STATE_DIR, news::rundowns::FILE, ".r1metal/news/pending"),
         (news::STATE_DIR, news::silent::FILE, ".r1metal/news/silent"),
         (logs::DIRECTORY, logs::BOOT, ".r1metal/logs/boot"),
         (logs::DIRECTORY, logs::CRASH_LIST, ".r1metal/logs/crashes"),

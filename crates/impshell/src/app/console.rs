@@ -119,7 +119,7 @@ fn execute(
             to_record_answer(is_on, at_ns).iter().for_each(|line| reply.data(line));
             requests.record = Some((is_on, at_ns));
         }
-        Command::Key(None) => reply.data(key_answer(ui.is_keyed())),
+        Command::Key(None) => reply.data(key_answer(ui.kept_keys())),
         Command::Log(logging) => requests.redraw |= ui.set_settings(Settings { logging, ..ui.settings() }),
         Command::Key(Some(key)) => requests.key = Some(key),
         Command::Pin(pin) => requests.pin = Some(pin),

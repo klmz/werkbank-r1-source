@@ -1,14 +1,10 @@
 //! State shared by the threads that take a request said or typed to the bell and the main loop.
 
 use super::{Bell, Change, parse_reply};
+use crate::ai::fault::Fault;
 use crate::domain::cause::Cause;
 use crate::domain::voice::{Changes, Request, Voice};
-use crate::openai::fault::Fault;
 use alloc::string::String;
-
-/// The transcriber's prompt for a request said.
-pub const PROMPT: &str =
-    "A request to set or cancel an alarm, a reminder or a timer: a time, a day or a length, and what it is for.";
 
 /// The bell as the interface holds it, with the minutes its clock is ahead of UTC: what a request is read against.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
