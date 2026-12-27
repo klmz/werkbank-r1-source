@@ -255,10 +255,10 @@ fn quote(text: &str) -> String {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
 
-    pub(super) const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl-_x";
+    const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl-_x";
 
     pub(super) fn access() -> Access {
         Access::new(&[7; DEVICE_BYTES]).with(Piece::parse(&format!("https://ha.example.org {TOKEN}")).unwrap())
