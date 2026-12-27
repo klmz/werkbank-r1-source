@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 /// The partitions a release writes, by their names without a slot's suffix, in the order they are written.
-pub const PARTITIONS: [&str; 3] = ["vbmeta", "dtbo", "boot"];
+pub(crate) const PARTITIONS: [&str; 3] = ["vbmeta", "dtbo", "boot"];
 /// The headers of every request.
 pub const HEADERS: [(&str, &str); 4] = fetch::headers("*/*");
 const RELEASES: &str = "https://github.com/klmz/werkbank-r1-source/releases";
