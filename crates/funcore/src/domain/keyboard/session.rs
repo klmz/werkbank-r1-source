@@ -99,6 +99,9 @@ pub struct Session {
     layout: Layout,
     steps: VecDeque<Step>,
     packets: Packets,
+    // The last command the kernel gave the chip, and the last one the chip answered.
+    told: Option<u16>,
+    answered: Option<u16>,
     commands: VecDeque<Command>,
     // The command under way, until when it is waited for.
     asked: Option<(Command, u64)>,
@@ -137,6 +140,8 @@ impl Session {
             layout: if is_international { Layout::UsInternational } else { Layout::Us },
             steps: VecDeque::new(),
             packets: Packets::default(),
+            told: None,
+            answered: None,
             commands: VecDeque::new(),
             asked: None,
             shown: None,
@@ -257,6 +262,7 @@ impl Session {
         self.lose_computer();
         self.steps.push_back(Step::Close);
         (self.packets, self.shown, self.asked) = (Packets::default(), None, None);
+        (self.told, self.answered) = (None, None);
         self.commands.clear();
         self.phase = phase;
     }
@@ -278,6 +284,7 @@ impl Session {
                 }
             }
             Port::Host if bytes.first() != Some(&VENDOR) => {
+                self.told = hci::command(bytes).or(self.told);
                 self.steps.push_back(Step::Write(Port::Chip, bytes.into()));
             }
             Port::Host => {}
@@ -297,9 +304,17 @@ impl Session {
             }
             return;
         }
-        if let Some((command, status)) = hci::failure(&packet) {
+        let answer = hci::answer(&packet);
+        self.answered = answer.map(|(command, _)| command).or(self.answered);
+        let refused = answer.filter(|(command, status)| *command != 0 && *status != 0);
+        if let Some((command, status)) = refused {
             self.log(format!("the chip answers command {command:#06x} with status {status:#04x}"));
         }
+        // The kernel gives a chip up, and tells nobody, where it refuses one command of its start, be it for something the keyboard has no use for.
+        let packet = match refused {
+            Some((command, _)) if self.shown.is_none() => hci::empty_answer(command),
+            _ => packet,
+        };
         self.steps.push_back(Step::Write(Port::Host, packet));
     }
 
@@ -413,7 +428,12 @@ impl Session {
                 self.log("the chip says nothing to its address".into());
                 self.add_controller(now_ns);
             }
-            Phase::Adding(until_ns) if now_ns >= until_ns => self.fail("the kernel does not get to know the chip"),
+            Phase::Adding(until_ns) if now_ns >= until_ns => {
+                let to_word = |command: Option<u16>| command.map_or("none".into(), |command| format!("{command:#06x}"));
+                let (told, answered) = (to_word(self.told), to_word(self.answered));
+                self.log(format!("the last command to the chip was {told}, the last one it answered {answered}"));
+                self.fail("the kernel does not get to know the chip");
+            }
             Phase::Running(index) if !self.is_due() => {
                 self.commands = mgmt::power_off().into();
                 (self.asked, self.phase) = (None, Phase::Ending(index, now_ns + ANSWER_NS));
@@ -651,6 +671,30 @@ mod tests {
         bench.now += 16 * SECOND;
         bench.run();
         assert_eq!(bench.stage(), Stage::Failed, "the kernel never told of it");
+    }
+
+    #[test]
+    fn refused_commands_of_the_start() {
+        let mut bench = Bench::new("");
+        bench.wish(true, &[Order::Pair]);
+        assert_eq!(bench.session.next_step(bench.now), Step::Open);
+        bench.session.end_open(true, None, bench.now);
+        let refusal = [4, 0x0F, 4, 0x01, 1, 0x45, 0x0C];
+        bench.session.hear(Port::Host, &[1, 0x45, 0x0C, 1, 2], bench.now);
+        bench.session.hear(Port::Chip, &refusal, bench.now);
+        let told = |bench: &mut Bench| {
+            bench.run();
+            let done = core::mem::take(&mut bench.done).into_iter();
+            done.filter_map(|step| match step {
+                Step::Write(Port::Host, bytes) if bytes[0] != 0xFF => Some(bytes),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(told(&mut bench), [hci::empty_answer(0x0C45)], "the kernel goes on");
+        assert_eq!(bench.stage(), Stage::Pairing);
+        bench.session.hear(Port::Chip, &refusal, bench.now);
+        assert_eq!(told(&mut bench), [refusal], "once it runs the kernel hears it as it is");
     }
 
     #[test]

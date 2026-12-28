@@ -35,6 +35,7 @@ The pairing's keys lie in `.r1metal/keyboard/bond`, the layout in `.r1metal/keyb
 
 1. `open_bluetooth` opens `/dev/stpbt`, which powers the chip's Bluetooth; the radio's setup is shared, as WiFi and Bluetooth are one chip ([WiFi](../hardware/wifi.md)).
 2. The thread hands every packet between that node and `/dev/vhci`, by which the kernel's own Bluetooth takes the chip for a controller.
+   Linux 4.19 gives a chip up, and tells nobody, where it refuses one of the some forty commands of its start. So until the keyboard shows, a refusal is logged (`the chip answers command 0x0c45 with status 0x01`) and told to the kernel as done (`hci::empty_answer`). Where the kernel does not get to know the chip within 15 s, the log names the last command it was given and the last one it answered.
 3. Over the kernel's management socket it sets the name, the kept keys and what computers see (`hw::bluetooth::mgmt`).
 4. The computer connects over Bluetooth Low Energy and reads the services: a keyboard, its battery and its name (`hw::bluetooth::att`). Each stroke is a report of the keys that are down (`hw::bluetooth::keys`).
 
@@ -42,4 +43,4 @@ The pairing's keys lie in `.r1metal/keyboard/bond`, the layout in `.r1metal/keyb
 
 ## Proof
 
-A simulation ran the real thread against BlueZ's emulated controllers: a second Linux with BlueZ found the device, paired, received the typed text with every character right, came back by itself after the keyboard was off and on, and was forgotten. It covers neither the R1's chip nor a Mac: whether the chip starts beside WiFi and whether macOS pairs is not proven yet.
+A simulation ran the real thread against BlueZ's emulated controllers: a second Linux with BlueZ found the device, paired, received the typed text with every character right, came back by itself after the keyboard was off and on, and was forgotten. It ran on the R1's kernel version too, with a chip that refuses commands of its start. On the R1 (28 December 2026) the chip comes on beside WiFi and takes its address, and the kernel did not get to know it in build 34; whether it does since refusals are passed over, and whether macOS pairs, is not proven yet.
