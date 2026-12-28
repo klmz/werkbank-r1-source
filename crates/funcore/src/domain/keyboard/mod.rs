@@ -15,4 +15,4 @@ pub const BOND_FILE: &str = "bond";
 /// The layout the computer reads the keys by.
 pub const LAYOUT_FILE: &str = "layout";
 /// The name a computer finds the device by.
-pub const NAME: &str = "Rabbit R1";
+pub(crate) const NAME: &str = "Rabbit R1";

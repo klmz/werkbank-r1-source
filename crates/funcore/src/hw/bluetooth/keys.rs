@@ -3,13 +3,13 @@
 use alloc::vec::Vec;
 
 /// The bytes of a report: the modifiers, one that is reserved, and up to six keys that are down.
-pub const REPORT_BYTES: usize = 8;
+pub(crate) const REPORT_BYTES: usize = 8;
 /// Which keys are down.
 pub type Report = [u8; REPORT_BYTES];
 /// No key down.
-pub const RELEASED: Report = [0; REPORT_BYTES];
+pub(crate) const RELEASED: Report = [0; REPORT_BYTES];
 /// What the reports hold, as a computer reads it (Device Class Definition for HID 1.11, appendix B.1), under report 1.
-pub const REPORT_MAP: [u8; 65] = [
+pub(crate) const REPORT_MAP: [u8; 65] = [
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01, // A keyboard, report 1.
     0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, // Modifiers.
     0x95, 0x01, 0x75, 0x08, 0x81, 0x01, // Reserved.
@@ -152,7 +152,7 @@ fn type_sign(reports: &mut Vec<Report>, sign: char, layout: Layout) {
 }
 
 /// The reports that type a text, line ends as spaces, so that no form is sent by one; a sign no US keyboard types is left out.
-pub fn type_text(text: &str, layout: Layout) -> Vec<Report> {
+pub(crate) fn type_text(text: &str, layout: Layout) -> Vec<Report> {
     let mut reports = Vec::new();
     for sign in text.chars() {
         match plain(sign) {
@@ -167,7 +167,7 @@ pub fn type_text(text: &str, layout: Layout) -> Vec<Report> {
 }
 
 /// The report of a key held down.
-pub fn press(key: Key) -> Option<Report> {
+pub(crate) fn press(key: Key) -> Option<Report> {
     let (modifiers, code) = match key {
         Key::Letter(letter) => stroke(letter)?,
         Key::Enter => (0, ENTER),

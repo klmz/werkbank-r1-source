@@ -92,13 +92,13 @@ fn write_chip(mut chip: &File, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// The address the factory gave the chip's Bluetooth.
-pub fn read_address() -> io::Result<[u8; ADDRESS_BYTES]> {
+pub(super) fn read_address() -> io::Result<[u8; ADDRESS_BYTES]> {
     let file = nvram::files(NVRAM)?.read(BLUETOOTH_FILE)?;
     file.first_chunk().copied().ok_or_else(|| sys::invalid("the file is too short"))
 }
 
 /// What the keyboard's thread reads from and writes to, while the chip is on.
-pub struct Ports {
+pub(super) struct Ports {
     computer: Option<OwnedFd>,
     door: OwnedFd,
     manager: OwnedFd,
@@ -123,18 +123,18 @@ impl Ports {
     }
 
     /// The descriptors to wait on, by what each brings.
-    pub fn fds(&self) -> [(RawFd, Port); 3] {
+    pub(super) fn fds(&self) -> [(RawFd, Port); 3] {
         let (chip, host) = (self.chip.as_raw_fd(), self.host.as_raw_fd());
         [(chip, Port::Chip), (host, Port::Host), (self.manager.as_raw_fd(), Port::Manager)]
     }
 
     /// Readable once a computer connects.
-    pub fn door_fd(&self) -> RawFd {
+    pub(super) fn door_fd(&self) -> RawFd {
         self.door.as_raw_fd()
     }
 
     /// Takes the connection of a computer in the place of any before; gives its descriptor.
-    pub fn greet(&mut self) -> io::Result<RawFd> {
+    pub(super) fn greet(&mut self) -> io::Result<RawFd> {
         let flags = libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC;
         let (address, length) = (std::ptr::null_mut(), std::ptr::null_mut());
         let fd = check(unsafe { libc::accept4(self.door.as_raw_fd(), address, length, flags) })?;
@@ -143,16 +143,16 @@ impl Ports {
     }
 
     /// The computer's descriptor, where one is connected.
-    pub fn computer_fd(&self) -> Option<RawFd> {
+    pub(super) fn computer_fd(&self) -> Option<RawFd> {
         self.computer.as_ref().map(AsRawFd::as_raw_fd)
     }
 
-    pub fn hang_up(&mut self) {
+    pub(super) fn hang_up(&mut self) {
         self.computer = None;
     }
 
     /// The security of the computer's connection.
-    pub fn level(&self) -> Option<u8> {
+    pub(super) fn level(&self) -> Option<u8> {
         let (mut security, mut length) = (Security::default(), size_of::<Security>() as libc::socklen_t);
         let value = (&raw mut security).cast();
         check(unsafe { libc::getsockopt(self.computer_fd()?, SECURITY_LEVEL, SECURITY, value, &mut length) }).ok()?;

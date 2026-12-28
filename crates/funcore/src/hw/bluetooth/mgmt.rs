@@ -36,7 +36,7 @@ const NO_INPUT_NO_OUTPUT: u8 = 3;
 const NAME_BYTES: usize = 249;
 const SHORT_NAME_BYTES: usize = 11;
 /// What the device is to a computer that looks for one.
-pub const KEYBOARD: u16 = 0x03C1;
+pub(crate) const KEYBOARD: u16 = 0x03C1;
 const INSTANCE: u8 = 1;
 // Flags of an advertisement: connectable, in the open for a pairing or its flags kept, the appearance, the name.
 const CONNECTABLE: u32 = 1;
@@ -53,8 +53,8 @@ const IDENTITY_LINE: &str = "identity";
 
 /// A command: its number and what it takes.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Command {
-    pub number: u16,
+pub(crate) struct Command {
+    pub(crate) number: u16,
     content: Vec<u8>,
 }
 
@@ -64,7 +64,7 @@ impl Command {
     }
 
     /// True where the keyboard is none without it.
-    pub const fn is_needed(&self) -> bool {
+    pub(crate) const fn is_needed(&self) -> bool {
         matches!(self.number, SET_LOW_ENERGY | SET_POWERED | ADD_ADVERTISING)
     }
 
@@ -81,18 +81,18 @@ impl Command {
 
 /// The keys a computer paired by, as the kernel gave them and takes them back at the next start.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Bond {
+pub(crate) struct Bond {
     keys: Vec<Vec<u8>>,
     identity: Option<Vec<u8>>,
 }
 
 impl Bond {
-    pub fn is_none(&self) -> bool {
+    pub(crate) fn is_none(&self) -> bool {
         self.keys.is_empty()
     }
 
     /// True for the address the kernel knows the paired computer by.
-    pub fn is_with(&self, address: &[u8]) -> bool {
+    pub(crate) fn is_with(&self, address: &[u8]) -> bool {
         self.keys.first().is_some_and(|key| key[..ADDRESS_BYTES] == *address)
     }
 
@@ -103,7 +103,7 @@ impl Bond {
     }
 
     /// The bond a file tells; a line that is none is passed over.
-    pub fn parse(text: &str) -> Bond {
+    pub(crate) fn parse(text: &str) -> Bond {
         let read = |key, bytes| values(text, key).filter_map(unhex).filter(move |value| value.len() == bytes);
         Bond { keys: read(KEY_LINE, KEY_BYTES).collect(), identity: read(IDENTITY_LINE, IDENTITY_BYTES).last() }
     }
@@ -137,7 +137,7 @@ fn local_name(name: &str) -> Vec<u8> {
 }
 
 /// The commands that make a new controller a keyboard of that name, which the computer of `bond` may come back to; low energy goes on before the classic half goes off, as one of them has to be.
-pub fn set_up(name: &str, bond: &Bond) -> Vec<Command> {
+pub(crate) fn set_up(name: &str, bond: &Bond) -> Vec<Command> {
     Vec::from([
         Command::new(SET_LOW_ENERGY, [1]),
         Command::new(SET_CLASSIC, [0]),
@@ -153,7 +153,7 @@ pub fn set_up(name: &str, bond: &Bond) -> Vec<Command> {
 }
 
 /// The commands that show the keyboard to every computer, which may then pair, or to the one it is paired with alone.
-pub fn show(is_pairing: bool, service: u16) -> [Command; 2] {
+pub(crate) fn show(is_pairing: bool, service: u16) -> [Command; 2] {
     let flags = CONNECTABLE | APPEARANCE | LOCAL_NAME | if is_pairing { DISCOVERABLE } else { MANAGED_FLAGS };
     let [low, high] = service.to_le_bytes();
     let services = [3, SOME_SERVICES, low, high];
@@ -167,23 +167,23 @@ pub fn show(is_pairing: bool, service: u16) -> [Command; 2] {
 }
 
 /// The answer to a computer that asks to pair.
-pub fn confirm(address: &[u8], is_allowed: bool) -> Command {
+pub(crate) fn confirm(address: &[u8], is_allowed: bool) -> Command {
     Command::new(if is_allowed { CONFIRM_REPLY } else { REFUSE_REPLY }, address)
 }
 
 /// The command that ends the connection with a computer.
-pub fn disconnect(address: &[u8]) -> Command {
+pub(crate) fn disconnect(address: &[u8]) -> Command {
     Command::new(DISCONNECT, address)
 }
 
 /// The commands that end every connection and take the controller's power; it shows to nobody first, so that no computer comes back meanwhile.
-pub fn power_off() -> [Command; 2] {
+pub(crate) fn power_off() -> [Command; 2] {
     [Command::new(REMOVE_ADVERTISING, [INSTANCE]), Command::new(SET_POWERED, [0])]
 }
 
 /// What the kernel tells.
 #[derive(PartialEq, Eq, Debug)]
-pub enum Event {
+pub(crate) enum Event {
     // A controller is there, of that index.
     Added(u16),
     // A command's end, by its number, with its status: 0 for done.
@@ -202,7 +202,7 @@ pub enum Event {
 }
 
 /// Reads one message of the kernel's; the keys it tells go into `bond`.
-pub fn read(message: &[u8], bond: &mut Bond) -> Option<Event> {
+pub(crate) fn read(message: &[u8], bond: &mut Bond) -> Option<Event> {
     let word = |at: usize| Some(u16::from_le_bytes(message.get(at..at + 2)?.try_into().ok()?));
     let (number, index, length) = (word(0)?, word(2)?, usize::from(word(4)?));
     let content = message.get(HEADER_BYTES..HEADER_BYTES + length)?;

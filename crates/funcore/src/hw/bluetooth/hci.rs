@@ -12,7 +12,7 @@ const SET_ADDRESS: u16 = 0xFC1A;
 /// The bytes of a device's address.
 pub const ADDRESS_BYTES: usize = 6;
 /// What a write to the virtual controller's node asks for: a primary controller.
-pub const NEW_CONTROLLER: [u8; 2] = [0xFF, 0x00];
+pub(crate) const NEW_CONTROLLER: [u8; 2] = [0xFF, 0x00];
 /// The most bytes one read of the chip's or the virtual controller's node gives.
 pub const READ_BYTES: usize = 2048;
 
@@ -38,7 +38,7 @@ impl Packets {
     }
 
     /// The next whole packet; bytes no packet begins with are passed over.
-    pub fn next_packet(&mut self) -> Option<Vec<u8>> {
+    pub(crate) fn next_packet(&mut self) -> Option<Vec<u8>> {
         let start = self.bytes.iter().position(|&kind| length_field(kind).is_some()).unwrap_or(self.bytes.len());
         self.bytes.drain(..start);
         let (at, width) = length_field(*self.bytes.first()?)?;
@@ -50,7 +50,7 @@ impl Packets {
 }
 
 /// The command that gives the chip the address the factory wrote, which NVRAM keeps the other way round than the wire.
-pub fn set_address(mut address: [u8; ADDRESS_BYTES]) -> Vec<u8> {
+pub(crate) fn set_address(mut address: [u8; ADDRESS_BYTES]) -> Vec<u8> {
     address.reverse();
     let mut packet = Vec::from([COMMAND]);
     packet.extend(SET_ADDRESS.to_le_bytes());
@@ -60,7 +60,7 @@ pub fn set_address(mut address: [u8; ADDRESS_BYTES]) -> Vec<u8> {
 }
 
 /// The status a packet tells of that command, where it is the answer to it.
-pub fn address_status(packet: &[u8]) -> Option<u8> {
+pub(crate) fn address_status(packet: &[u8]) -> Option<u8> {
     let [low, high] = SET_ADDRESS.to_le_bytes();
     match packet {
         [EVENT, COMMAND_COMPLETE, _, _, of_low, of_high, status, ..] if (*of_low, *of_high) == (low, high) => {
@@ -71,7 +71,7 @@ pub fn address_status(packet: &[u8]) -> Option<u8> {
 }
 
 /// The command and the status of an answer that tells of a failure, for the log.
-pub fn failure(packet: &[u8]) -> Option<(u16, u8)> {
+pub(crate) fn failure(packet: &[u8]) -> Option<(u16, u8)> {
     match packet {
         [EVENT, COMMAND_COMPLETE, _, _, low, high, status, ..] if *status != 0 => {
             Some((u16::from_le_bytes([*low, *high]), *status))

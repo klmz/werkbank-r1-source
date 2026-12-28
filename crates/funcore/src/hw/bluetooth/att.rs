@@ -4,12 +4,12 @@ use super::keys::{REPORT_BYTES, REPORT_MAP, Report};
 use alloc::vec::Vec;
 
 /// The service a computer knows a keyboard by.
-pub const HID_SERVICE: u16 = 0x1812;
+pub(crate) const HID_SERVICE: u16 = 0x1812;
 /// The security level at which the kernel has encrypted a connection (`BT_SECURITY_MEDIUM`).
 const ENCRYPTED: u8 = 2;
 const LEAST_MTU: usize = 23;
 /// The most bytes a message to or from a computer has.
-pub const MOST_MTU: usize = 247;
+pub(crate) const MOST_MTU: usize = 247;
 
 const ERROR: u8 = 0x01;
 const MTU_REQUEST: u8 = 0x02;
@@ -79,7 +79,7 @@ struct Attribute {
 }
 
 /// The keyboard's attributes, the handle of each its place counted from 1, with what the connected computer set.
-pub struct Table {
+pub(crate) struct Table {
     attributes: Vec<Attribute>,
     input: u16,
     mtu: usize,
@@ -95,7 +95,7 @@ fn error(request: u8, handle: u16, code: u8) -> Vec<u8> {
 }
 
 impl Table {
-    pub fn new(name: &str, appearance: u16) -> Table {
+    pub(crate) fn new(name: &str, appearance: u16) -> Table {
         let mut table = Table { attributes: Vec::new(), input: 0, mtu: LEAST_MTU };
         table.service(0x1800);
         table.characteristic(NAME, CAN_READ, name.as_bytes(), Guard::Open);
@@ -270,7 +270,7 @@ impl Table {
     }
 
     /// The answer to a computer's message, where it asks for one; `level` is the connection's security as the kernel tells it.
-    pub fn answer(&mut self, message: &[u8], level: u8) -> Option<Vec<u8>> {
+    pub(crate) fn answer(&mut self, message: &[u8], level: u8) -> Option<Vec<u8>> {
         let request = *message.first()?;
         if request == WRITE_COMMAND {
             // A command that fails is told to nobody.
@@ -284,12 +284,12 @@ impl Table {
     }
 
     /// True where the connected computer takes what is typed.
-    pub fn takes_reports(&self, level: u8) -> bool {
+    pub(crate) fn takes_reports(&self, level: u8) -> bool {
         level >= ENCRYPTED && self.attributes[usize::from(self.input)].value == NOTIFY
     }
 
     /// The message that tells the computer which keys are down.
-    pub fn notification(&self, report: &Report) -> Vec<u8> {
+    pub(crate) fn notification(&self, report: &Report) -> Vec<u8> {
         let [low, high] = self.input.to_le_bytes();
         [&[NOTIFICATION, low, high], &report[..]].concat()
     }
