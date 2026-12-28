@@ -167,6 +167,7 @@ mod tests {
     use crate::sync::tests::wait_until;
     use crate::wifi::radio::tests::{up, without_networks};
     use r1_funcore::domain::house::Piece;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl-_x";
 
@@ -183,7 +184,10 @@ mod tests {
 
     #[test]
     fn chosen_dashboard_asked_and_kept() {
-        let (target, server) = serve("/", |connection| {
+        const ASKED: &str = r#""lovelace/config","url_path":"r1-remote""#;
+        let is_asked = Arc::new(AtomicBool::new(false));
+        let does_ask = Arc::clone(&is_asked);
+        let (target, server) = serve("/", move |connection| {
             let mut peer = Peer(connection);
             let request = peer.greet();
             peer.write_text(r#"{"type":"auth_required"}"#);
@@ -191,6 +195,7 @@ mod tests {
             peer.write_text(r#"{"type":"auth_ok"}"#);
             let mut asked = Vec::new();
             while let Some(text) = peer.read_text() {
+                does_ask.fetch_or(text.contains(ASKED), Ordering::Relaxed);
                 asked.push(text);
             }
             (request, auth, asked)
@@ -215,14 +220,14 @@ mod tests {
                 result
             });
             mailbox.hand(|state| state.order(Order::Choose("r1-remote".into())));
-            wait_until(|| worker.read().is_some());
+            wait_until(|| worker.read().is_some() && is_asked.load(Ordering::Relaxed));
             mailbox.tell(|state| state.want(false));
             assert_eq!(conversation.join().unwrap(), Ok(()), "it ends with the screen");
         });
         assert_eq!(worker.read().as_deref(), Some("r1-remote"), "the next start shows it");
         let (request, auth, asked) = server.join().unwrap();
         assert!(!request.contains(TOKEN) && auth.contains(TOKEN));
-        assert!(asked.iter().any(|text| text.contains(r#""lovelace/config","url_path":"r1-remote""#)));
+        assert!(asked.iter().any(|text| text.contains(ASKED)));
         std::fs::remove_dir_all(&root).unwrap();
     }
 
