@@ -47,6 +47,7 @@ const KEY_USB_DRIVE: &str = "usb_drive";
 const KEY_USB_MODEM: &str = "usb_modem";
 const KEY_VPN: &str = "vpn";
 const KEY_AUTO_UPDATE: &str = "auto_update";
+const KEY_START_SCREEN: &str = "start_screen";
 const NO_LIMIT: &str = "none";
 const SAID_AS_TEXT: &str = "text";
 const SAID_AS_VOICE: &str = "voice";
@@ -98,6 +99,31 @@ impl Tool {
 
     fn parse(word: &str) -> Option<Tool> {
         Tool::ALL.into_iter().find(|tool| tool.to_word() == word)
+    }
+}
+
+/// The screen the device starts and wakes on.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Start {
+    #[default]
+    Home,
+    Remote,
+    Desk,
+}
+
+impl Start {
+    const ALL: [Start; 3] = [Start::Home, Start::Remote, Start::Desk];
+
+    const fn to_word(self) -> &'static str {
+        match self {
+            Start::Home => "home",
+            Start::Remote => "remote",
+            Start::Desk => "werkbank",
+        }
+    }
+
+    fn parse(word: &str) -> Option<Start> {
+        Start::ALL.into_iter().find(|start| start.to_word() == word.trim())
     }
 }
 
@@ -170,6 +196,8 @@ pub struct Settings {
     pub uses_tunnel: bool,
     /// True where newer firmware is fetched and written by itself.
     pub is_auto_update: bool,
+    /// The screen the device starts and wakes on.
+    pub start: Start,
 }
 
 impl Default for Settings {
@@ -203,6 +231,7 @@ impl Default for Settings {
             is_modem: false,
             uses_tunnel: false,
             is_auto_update: true,
+            start: Start::Home,
         }
     }
 }
@@ -288,11 +317,12 @@ pub enum Setting {
     Modem,
     Tunnel,
     AutoUpdate,
+    StartScreen,
 }
 
 impl Setting {
     // Every setting set where it stands, in the order the robot is told them.
-    pub(super) const ALL: [Setting; 40] = [
+    pub(super) const ALL: [Setting; 41] = [
         Setting::Edition,
         Setting::SignalAloud,
         Setting::TextOnly,
@@ -333,6 +363,7 @@ impl Setting {
         Setting::Modem,
         Setting::Tunnel,
         Setting::AutoUpdate,
+        Setting::StartScreen,
     ];
 
     pub(crate) fn is_switch(self) -> bool {
@@ -382,6 +413,7 @@ impl Setting {
             Setting::Modem => "usb_modem",
             Setting::Tunnel => "vpn",
             Setting::AutoUpdate => "auto_update",
+            Setting::StartScreen => "start_screen",
         }
     }
 
@@ -413,6 +445,7 @@ impl Setting {
             Setting::AutoGap => Value::Step(Some(parse_allowed(word, &AUTO_GAPS)?)),
             Setting::AutoHourly => Value::Step(Some(small(&AUTO_HOURLIES)?)),
             Setting::PokedexLanguage => Value::Language(Language::parse(word)?),
+            Setting::StartScreen => Value::Start(Start::parse(word)?),
         })
     }
 }
@@ -420,7 +453,7 @@ impl Setting {
 // What a model is told of a change of a setting: which changes wait for the owner's click, as `Settings::is_eased` holds them, and the words `Setting::parse_value` reads each value by.
 pub(super) fn to_change_description() -> String {
     format!(
-        "Change one of the device's settings. A change takes effect once your reply is over, but for one that leaves the device less safe or less private, a tool switched on, signal_read_aloud on, signal_said {SAID_AS_TEXT}, keep_sim_pin on, usb_drive on, usb_modem on, vpn off or auto_update off, which waits on its line for the user's click: the answer tells which, and of one that waits say so, and never that it is set. value is {ON} or {OFF} for a switch; for daily_news an hour 0 to {} of the device's clock, or {OFF}; for spending_limit {} dollars a month, or {NO_LIMIT}; for signal_fetch {} minutes, 0 for never; for signal_said {SAID_AS_TEXT} or {SAID_AS_VOICE}; for auto_replies {}; for auto_gap {} seconds; for auto_hourly {}; for a model {}, the cheapest first; for a reasoning {}; for pokedex_language {}.",
+        "Change one of the device's settings. A change takes effect once your reply is over, but for one that leaves the device less safe or less private, a tool switched on, signal_read_aloud on, signal_said {SAID_AS_TEXT}, keep_sim_pin on, usb_drive on, usb_modem on, vpn off or auto_update off, which waits on its line for the user's click: the answer tells which, and of one that waits say so, and never that it is set. value is {ON} or {OFF} for a switch; for daily_news an hour 0 to {} of the device's clock, or {OFF}; for spending_limit {} dollars a month, or {NO_LIMIT}; for signal_fetch {} minutes, 0 for never; for signal_said {SAID_AS_TEXT} or {SAID_AS_VOICE}; for auto_replies {}; for auto_gap {} seconds; for auto_hourly {}; for a model {}, the cheapest first; for a reasoning {}; for pokedex_language {}; for start_screen, which the device starts and wakes on, {}.",
         HOURS_IN_A_DAY - 1,
         to_listing(LIMITS, OR),
         to_listing(SIGNAL_WAKES, OR),
@@ -430,6 +463,7 @@ pub(super) fn to_change_description() -> String {
         to_listing(Model::ALL.map(Model::to_word), OR),
         to_listing(Effort::ALL.map(Effort::to_word), OR),
         to_listing(Language::ALL.map(Language::code), OR),
+        to_listing(Start::ALL.map(Start::to_word), OR),
     )
 }
 
@@ -442,6 +476,7 @@ pub enum Value {
     Model(Model),
     Effort(Effort),
     Language(Language),
+    Start(Start),
 }
 
 fn step_among<T: Copy + PartialEq>(steps: &[T], current: T, way: i32) -> Option<T> {
@@ -513,6 +548,7 @@ impl Settings {
             (Setting::Modem, Value::Switch(is_on)) => next.is_modem = is_on,
             (Setting::Tunnel, Value::Switch(is_on)) => next.uses_tunnel = is_on,
             (Setting::AutoUpdate, Value::Switch(is_on)) => next.is_auto_update = is_on,
+            (Setting::StartScreen, Value::Start(start)) => next.start = start,
             (
                 Setting::Tool(_)
                 | Setting::SignalAloud
@@ -532,7 +568,8 @@ impl Settings {
                 | Setting::Drive
                 | Setting::Modem
                 | Setting::Tunnel
-                | Setting::AutoUpdate,
+                | Setting::AutoUpdate
+                | Setting::StartScreen,
                 _,
             ) => {}
         }
@@ -560,6 +597,7 @@ impl Settings {
             Setting::Modem => Value::Switch(self.is_modem),
             Setting::Tunnel => Value::Switch(self.uses_tunnel),
             Setting::AutoUpdate => Value::Switch(self.is_auto_update),
+            Setting::StartScreen => Value::Start(self.start),
         }
     }
 
@@ -596,7 +634,8 @@ impl Settings {
             | Setting::Model(_)
             | Setting::Effort(_)
             | Setting::PokedexLanguage
-            | Setting::Cellular => true,
+            | Setting::Cellular
+            | Setting::StartScreen => true,
         }
     }
 
@@ -610,6 +649,7 @@ impl Settings {
             (_, Value::Model(model)) => String::from(model.to_word()),
             (_, Value::Effort(effort)) => String::from(effort.to_word()),
             (_, Value::Language(language)) => String::from(language.code()),
+            (_, Value::Start(start)) => String::from(start.to_word()),
         }
     }
 
@@ -662,6 +702,7 @@ impl Settings {
             Setting::AutoGap => next.auto_gap = step_among(&AUTO_GAPS, self.auto_gap, way)?,
             Setting::AutoHourly => next.auto_hourly = step_among(&AUTO_HOURLIES, self.auto_hourly, way)?,
             Setting::PokedexLanguage => next.pokedex = step_among(&Language::ALL, self.pokedex, way)?,
+            Setting::StartScreen => next.start = step_among(&Start::ALL, self.start, way)?,
             Setting::Edition => {
                 let at = self.edition.hour.map_or(0, |hour| usize::from(hour) + 1);
                 let next_at = step_index(at, usize::from(HOURS_IN_A_DAY) + 1, way)?;
@@ -711,6 +752,7 @@ impl Settings {
             is_modem: merge_field(self.is_modem, default.is_modem, stored.is_modem),
             uses_tunnel: merge_field(self.uses_tunnel, default.uses_tunnel, stored.uses_tunnel),
             is_auto_update: merge_field(self.is_auto_update, default.is_auto_update, stored.is_auto_update),
+            start: merge_field(self.start, default.start, stored.start),
         }
     }
 
@@ -764,6 +806,7 @@ impl Settings {
             is_modem: last_value(text, KEY_USB_MODEM, switch).unwrap_or(default.is_modem),
             uses_tunnel: last_value(text, KEY_VPN, switch).unwrap_or(default.uses_tunnel),
             is_auto_update: last_value(text, KEY_AUTO_UPDATE, switch).unwrap_or(default.is_auto_update),
+            start: last_value(text, KEY_START_SCREEN, Start::parse).unwrap_or(default.start),
         }
     }
 
@@ -808,6 +851,7 @@ impl Settings {
         line(KEY_USB_MODEM, &switch_word(self.is_modem));
         line(KEY_VPN, &switch_word(self.uses_tunnel));
         line(KEY_AUTO_UPDATE, &switch_word(self.is_auto_update));
+        line(KEY_START_SCREEN, &self.start.to_word());
         text
     }
 
@@ -824,7 +868,7 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     // The lines of the settings the file of an earlier firmware lacks, as a new device has them.
-    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\ncolours werkbank U\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\n";
+    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\ncolours werkbank U\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\nstart_screen home\n";
 
     fn nearest_brightness(percent: u32) -> u8 {
         backlight::SCALE.nearest(percent)
@@ -863,6 +907,7 @@ pub(crate) mod tests {
                 is_modem: true,
                 uses_tunnel: true,
                 is_auto_update: false,
+                start: Start::Remote,
             },
             Settings {
                 brightness: 100,
@@ -1042,6 +1087,7 @@ pub(crate) mod tests {
                 is_modem: true,
                 uses_tunnel: true,
                 is_auto_update: false,
+                start: Start::Remote,
             },
         );
         assert_eq!(default.merge_stored(stored), stored);
@@ -1263,7 +1309,8 @@ pub(crate) mod tests {
         waiting.sort_unstable();
         assert_eq!(listed, waiting, "the model is told every change that waits for a click, and no other");
         assert!(
-            told.ends_with("for pokedex_language en, de, fr, es or it.")
+            told.ends_with("on, home, remote or werkbank.")
+                && told.contains("for pokedex_language en, de, fr, es or it;")
                 && told.contains("for spending_limit 1, 2, 5, 10, 20, 25, 50 or 100 dollars a month, or none;"),
             "each value by the words the settings read it by: {told}"
         );

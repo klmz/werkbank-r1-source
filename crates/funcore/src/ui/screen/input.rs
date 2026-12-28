@@ -345,6 +345,7 @@ impl Ui {
             Some(Screen::Rundown) => self.act_on_rundown(now_ns),
             Some(Screen::Spellings) => self.pick_spelling(now_ns),
             Some(Screen::House) => self.pick_house(now_ns),
+            Some(Screen::Remote) => self.pick_remote(now_ns),
             Some(Screen::Desk) => self.pick_desk(now_ns),
             Some(Screen::Volume) => self.choose_next_channel(),
             Some(Screen::Roll(Kind::Photo) | Screen::Brightness) => self.go_back(now_ns),
@@ -359,6 +360,7 @@ impl Ui {
         match screen {
             _ if self.does_rail_turn() => self.turn_rail(detents),
             _ if self.staged_shown().is_some() => self.step_staged(detents),
+            Some(Screen::Remote) if self.is_remote_turning() => self.turn_remote(detents, now_ns),
             Some(screen) if TextRoomId::of(screen).is_some() => self.wheel_text(detents),
             _ if self.keys_up().is_some() => {
                 if let Some(id) = self.keys_up() {

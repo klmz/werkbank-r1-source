@@ -120,6 +120,9 @@ pub struct Ui {
     rundowns: screen::rundowns::Rundowns,
     spellings: screen::spellings::Spellings,
     house: screen::house::House,
+    remote: screen::remote::Remote,
+    // The start screen is still to be opened, once the settings and the files are there.
+    is_start_due: bool,
     desk: screen::desk::Desk,
     // The line of a list a click armed: the next click on it takes away what it stands for.
     armed: Option<(List, usize)>,
@@ -192,6 +195,7 @@ pub struct Ui {
 fn tree_glyphs() -> Vec<&'static str> {
     let mut files = Vec::from([item::CHEVRON, item::DISC, ROBOT, list::MORE]);
     files.extend(screen::ICONS.iter().flat_map(|icons| icons.iter().copied()));
+    files.extend(screen::remote::icons());
     files.extend(topics::ICONS.iter().map(|icon| icon.1));
     files.extend(edit::EYE_ICONS);
     node_icons(&TREE, &mut files);
@@ -252,6 +256,8 @@ impl Ui {
             rundowns: screen::rundowns::Rundowns::new(),
             spellings: screen::spellings::Spellings::new(spelling_keys),
             house: screen::house::House::new(house_keys),
+            remote: screen::remote::Remote::new(),
+            is_start_due: true,
             desk: screen::desk::Desk::new(desk_keys, desk_page_keys),
             armed: None,
             notice_count: 0,
@@ -425,7 +431,7 @@ impl Ui {
         self.set_settings(self.settings.merge_stored(settings))
     }
 
-    const fn are_settled(&self) -> bool {
+    pub(in crate::ui) const fn are_settled(&self) -> bool {
         !self.has_store || self.stored_settings.is_some()
     }
 
@@ -631,6 +637,7 @@ impl Ui {
             ticks,
             self.bell_due(),
             self.call_due(),
+            self.remote_due(),
         ];
         due.into_iter().chain(seconds).chain(voices).flatten().min()
     }
@@ -669,9 +676,11 @@ impl Ui {
         if self.screen == Some(Screen::Safe) {
             self.tick_safe(now_ns);
         }
+        self.open_start(now_ns);
         self.show_ring(now_ns);
         self.tick_call(now_ns);
         self.hold_on_robot(now_ns);
+        self.tick_remote(now_ns);
         if self.screen == Some(Screen::Themes) {
             self.advance_themes(now_ns);
         }

@@ -133,6 +133,6 @@ pub(super) fn paint_band(kit: &Kit<'_>, plate: &mut Surface<'_>, item: &Item) {
     match item.role {
         Role::Entry => paint_entry(kit, plate, item, (left, right - left), height, &roles),
         Role::Figure | Role::Primary(_) => paint_figure(kit, plate, item, (left, right - left), height, &roles),
-        Role::Plain | Role::Action => paint_plain(kit, plate, item, (left, right), height, &roles),
+        Role::Plain | Role::Action | Role::Control(..) => paint_plain(kit, plate, item, (left, right), height, &roles),
     }
 }

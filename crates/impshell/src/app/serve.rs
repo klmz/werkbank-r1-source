@@ -146,8 +146,15 @@ impl App {
                 }
             }
             Source::House => {
-                let report = self.parts.house.latest();
+                let mut report = self.parts.house.latest();
+                if let Some(access) = report.access.take() {
+                    self.parts.remote.set_access(access);
+                }
                 self.cycle.note_change(self.ui.take_house_report(report, now));
+            }
+            Source::Remote => {
+                let report = self.parts.remote.latest();
+                self.cycle.note_change(self.ui.take_remote_report(report, now));
             }
             Source::Desk => {
                 let report = self.parts.desk.latest();

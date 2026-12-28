@@ -1,6 +1,7 @@
 mod band;
 mod cap;
 mod card;
+mod control;
 mod large;
 mod row;
 mod sheet;
@@ -62,6 +63,8 @@ pub(super) enum Role {
     Figure,
     Action,
     Entry,
+    // What the owner steers: whether it is at work, and how far its value is turned.
+    Control(bool, Option<u8>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -80,6 +83,7 @@ pub(super) enum Form {
     FigureTyped,
     Columns,
     ActionTile,
+    ControlTile(bool, Option<u8>),
     Button,
     EntryCard,
     EntryMarked,
@@ -113,7 +117,7 @@ pub(crate) struct Item {
     pub(super) has_lead: bool,
     pub(super) is_faint: bool,
     pub(super) role: Role,
-    pub(super) caption: Option<&'static str>,
+    pub(super) caption: Option<String>,
     pub(super) is_recording: bool,
     pub(super) aside: Aside,
     pub(super) palette: Option<usize>,
@@ -162,8 +166,12 @@ impl Item {
         Item { palette: Some(at), aside: Aside::Swatches(at), ..Item::new(PALETTE_NAMES[at], word) }
     }
 
-    pub(super) fn with_caption(self, caption: &'static str) -> Item {
-        Item { caption: Some(caption), ..self }
+    pub(super) fn with_caption(self, caption: impl Into<String>) -> Item {
+        Item { caption: Some(caption.into()), ..self }
+    }
+
+    pub(super) fn with_control(self, is_on: bool, level: Option<u8>) -> Item {
+        Item { role: Role::Control(is_on, level), ..self }
     }
 
     pub(super) fn with_faint(self, is_faint: bool) -> Item {
@@ -212,6 +220,9 @@ impl Item {
             Form::FigureTyped => typed::paint_typed_figure(kit, plate, self, is_reversed),
             Form::Columns => large::paint_columns(kit, plate, self),
             Form::ActionTile => tile::paint_tile(kit, plate, self, true),
+            Form::ControlTile(is_on, level) => {
+                control::paint_control(kit, plate, self, (is_on, level), is_reversed);
+            }
             Form::Button => typed::paint_button(kit, plate, self, is_reversed),
             Form::EntryCard => card::paint_entry_card(kit, plate, self),
             Form::EntryMarked => large::paint_entry_marked(kit, plate, self),

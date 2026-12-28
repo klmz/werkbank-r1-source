@@ -135,6 +135,7 @@ impl App {
         self.steer_voices();
         self.steer_gatherings();
         self.steer_house();
+        self.steer_remote();
         self.steer_desk();
         self.steer_router();
         self.steer_radio();
@@ -334,6 +335,13 @@ impl App {
                 Err(e) => log!("house: the alarm: {e}"),
             }
         }
+    }
+
+    fn steer_remote(&mut self) {
+        for order in self.ui.take_remote_orders() {
+            self.parts.remote.ask(order);
+        }
+        self.parts.remote.want(self.ui.is_remote_wanted());
     }
 
     fn steer_router(&mut self) {

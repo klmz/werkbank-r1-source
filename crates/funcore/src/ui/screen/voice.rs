@@ -661,6 +661,11 @@ impl Ui {
     }
 
     fn hold_home(&mut self, voice: VoiceId, now_ns: u64) {
+        if matches!(voice, VoiceId::Chat) && self.hold_remote(now_ns) {
+            self.hold_start = None;
+            self.squeeze(false, now_ns);
+            return self.let_go_home();
+        }
         let press_ns = self.talk_start.map_or(now_ns, |(start_ns, _)| start_ns);
         (self.talk_start, self.hold_start) = (None, None);
         self.squeeze(false, now_ns);

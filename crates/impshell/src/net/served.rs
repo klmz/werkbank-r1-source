@@ -89,7 +89,7 @@ pub(crate) fn listen(path: &str) -> (Target, TcpListener) {
     (target, listener)
 }
 
-pub(super) fn serve<T: Send + 'static>(
+pub(crate) fn serve<T: Send + 'static>(
     path: &str,
     conversation: impl FnOnce(Connection) -> T + Send + 'static,
 ) -> (Target, JoinHandle<T>) {
@@ -144,10 +144,10 @@ pub(crate) fn head(connection: &mut Connection) -> Option<(String, Vec<u8>)> {
     Some((head, body))
 }
 
-pub(crate) struct Peer(pub(super) Connection);
+pub(crate) struct Peer(pub(crate) Connection);
 
 impl Peer {
-    pub(super) fn greet(&mut self) -> String {
+    pub(crate) fn greet(&mut self) -> String {
         let (request, _) = head(&mut self.0).unwrap();
         let key = request.lines().find_map(|line| line.strip_prefix("Sec-WebSocket-Key: ")).unwrap();
         let accept = websocket::accept_value(key, crypto::sha1);

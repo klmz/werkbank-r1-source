@@ -8,7 +8,8 @@ use crate::cell::modem::Status;
 use crate::domain::chat::tools::Destination;
 use crate::domain::device::Part;
 use crate::domain::router::{Report, Standing};
-use crate::domain::settings::{Setting, Settings, Tool, Value};
+use crate::domain::scene::{REMOTE, WERKBANK};
+use crate::domain::settings::{Setting, Settings, Start, Tool, Value};
 use crate::domain::update;
 use crate::domain::uses::Use;
 use crate::ui::Ui;
@@ -28,6 +29,7 @@ const PIN_KEPT: &str = "KEPT ON THE DEVICE";
 const PIN_TYPED: &str = "TYPED AT EACH START";
 const DRIVE_SHOWN: &str = "SHOWS THE FILES TO A COMPUTER";
 const TUNNEL_ALONE: &str = "MODEM THROUGH THE TUNNEL";
+const HOME_MENU: &str = "HOME";
 const ONLINE: &str = "ONLINE";
 
 // What the modem lent to a computer on the cable is at, in as many letters as a line of the narrowest theme holds beside its name.
@@ -172,6 +174,11 @@ impl Ui {
             Setting::Tunnel => text.write_str(if settings.uses_tunnel { TUNNEL_ALONE } else { OFF }),
             Setting::AutoUpdate if settings.is_auto_update => write_update(self.update, text),
             Setting::AutoUpdate => text.write_str(OFF),
+            Setting::StartScreen => text.write_str(match settings.start {
+                Start::Home => HOME_MENU,
+                Start::Remote => REMOTE,
+                Start::Desk => WERKBANK,
+            }),
         };
     }
 

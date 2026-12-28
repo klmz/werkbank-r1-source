@@ -27,6 +27,7 @@ use crate::pokedex::Pokedex;
 use crate::power::alarm::Alarm;
 use crate::power::battery::Meter;
 use crate::power::sleep::Gate;
+use crate::remote::Remote;
 use crate::router::Router;
 use crate::rundown::Rundown;
 use crate::signal::{Drafts, Signal};
@@ -155,6 +156,8 @@ impl App {
         let updater = require(&mut epoll, Epoll::add, Source::Update, Updater::start(online.clone()), Updater::fd);
         let house = House::start(storage.within(&[house::DIRECTORY]), online.clone());
         let house = require(&mut epoll, Epoll::add, Source::House, house, House::fd);
+        let remote = Remote::start(storage.within(&[house::DIRECTORY]), online.clone());
+        let remote = require(&mut epoll, Epoll::add, Source::Remote, remote, Remote::fd);
         let desk = Desk::start(storage.within(&[desk::DIRECTORY]), online.clone());
         let desk = require(&mut epoll, Epoll::add, Source::Desk, desk, Desk::fd);
         let desk_talk = Talk::start(account.clone());
@@ -227,6 +230,7 @@ impl App {
                 calls,
                 updater,
                 house,
+                remote,
                 desk,
                 desk_talk,
                 cost,

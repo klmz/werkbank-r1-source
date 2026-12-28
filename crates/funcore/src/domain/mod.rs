@@ -31,6 +31,7 @@ pub mod pid1;
 pub mod place;
 pub mod pokedex;
 pub mod recording;
+pub mod remote;
 pub mod router;
 pub mod rundown;
 pub mod scene;

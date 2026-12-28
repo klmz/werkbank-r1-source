@@ -12,6 +12,7 @@ use crate::gfx::key::Key;
 use crate::gfx::pen::Pen;
 use crate::gfx::store::{AsPicture, Store};
 use crate::gfx::{Picture, Rect};
+use alloc::string::String;
 use alloc::vec::Vec;
 
 pub(super) const BOARD_COLUMNS: usize = 2;
@@ -69,6 +70,12 @@ fn even_height(ruler: &Ruler, min_height: i32) -> f32 {
     Band::even(usize::MAX, 1, room as f32, gap as f32, rows).height
 }
 
+// Of what the owner steers a page holds four rows, with a heading's room beside them.
+fn control_height(ruler: &Ruler) -> f32 {
+    let room = ruler.under_bar().h - ruler.small() - ruler.gap;
+    Band::even(usize::MAX, BOARD_COLUMNS, room as f32, ruler.gap as f32, BOARD_ROWS).height
+}
+
 impl ListStyle {
     const fn form_of(&self, role: Role) -> Form {
         match (role, self.primary) {
@@ -76,8 +83,9 @@ impl ListStyle {
             (Role::Primary(level), Primary::Large) => Form::PrimaryLarge(level),
             (Role::Primary(_) | Role::Figure, _) => self.forms.figure,
             (Role::Action, _) => self.forms.action,
+            (Role::Control(is_on, level), _) if matches!(self.form, ListForm::Rows) => Form::ControlTile(is_on, level),
             (Role::Entry, _) => self.forms.entry,
-            (Role::Plain, _) => self.forms.plain,
+            (Role::Plain | Role::Control(..), _) => self.forms.plain,
         }
     }
 
@@ -126,6 +134,7 @@ impl ListStyle {
             Form::PrimaryCard(_) => (1, self.board_height(ruler, CARD_ROWS)),
             Form::PrimaryLarge(_) => (1, large_height(kit, item, ruler.under_bar().w) as f32),
             Form::FigureTile | Form::ActionTile => (BOARD_COLUMNS, band),
+            Form::ControlTile(..) => (BOARD_COLUMNS, control_height(ruler)),
             Form::FigureTyped => (1, small + large + gap),
             Form::Columns => (1, small + 2.0 * gap),
             Form::Button => (ACTION_COLUMNS, band),
@@ -147,7 +156,10 @@ impl ListStyle {
     }
 
     pub(super) const fn is_on_card(&self, role: Role) -> bool {
-        matches!(self.form_of(role), Form::PrimaryCard(_) | Form::FigureTile | Form::ActionTile | Form::EntryCard)
+        matches!(
+            self.form_of(role),
+            Form::PrimaryCard(_) | Form::FigureTile | Form::ActionTile | Form::ControlTile(..) | Form::EntryCard
+        )
     }
 
     fn share_actions(&self, kit: &Kit<'_>, bands: &mut [Band], plans: &[LinePlan], items: &[Option<Item>]) {
@@ -212,19 +224,19 @@ impl LinePicture {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Heading {
-    Caption(&'static str),
+    Caption(String),
     Table,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct LinePlan {
     role: Role,
     heading: Option<Heading>,
 }
 
-const NO_PLAN: LinePlan = LinePlan { role: Role::Plain, heading: None };
+static NO_PLAN: LinePlan = LinePlan { role: Role::Plain, heading: None };
 
 #[derive(Clone, Copy)]
 pub(super) enum Mark {
@@ -260,7 +272,7 @@ impl Lines {
         for item in items {
             // A line that is not there keeps its place in its band, as its plan does.
             let Some(item) = item else {
-                plans.push(NO_PLAN);
+                plans.push(NO_PLAN.clone());
                 match bands.last_mut() {
                     Some(band) => band.items += 1,
                     None => bands.push(Band { items: 1, ..style.line_band(ruler) }),
@@ -271,13 +283,15 @@ impl Lines {
             let begins_table = item.role == Role::Entry
                 && style.forms.entry == Form::EntryTable
                 && plans.last().is_none_or(|last| last.role != Role::Entry);
-            let caption = item.caption.filter(|_| style.has_rules).map(Heading::Caption);
+            let is_captioned = style.has_rules || matches!(item.role, Role::Control(..));
+            let caption = item.caption.clone().filter(|_| is_captioned).map(Heading::Caption);
             let heading = caption.or(begins_table.then_some(Heading::Table));
+            let is_headed = heading.is_some();
             plans.push(LinePlan { role: item.role, heading });
             match bands.last_mut() {
-                Some(band) if heading.is_none() && band.columns == columns && band.height == height => band.items += 1,
+                Some(band) if !is_headed && band.columns == columns && band.height == height => band.items += 1,
                 _ => {
-                    let caption = if heading.is_some() { caption_height } else { 0.0 };
+                    let caption = if is_headed { caption_height } else { 0.0 };
                     bands.push(Band { items: 1, columns, height, caption });
                 }
             }
@@ -291,8 +305,8 @@ impl Lines {
         }
     }
 
-    fn plan_of(&self, item: usize) -> LinePlan {
-        self.plans.get(item).copied().unwrap_or(NO_PLAN)
+    fn plan_of(&self, item: usize) -> &LinePlan {
+        self.plans.get(item).unwrap_or(&NO_PLAN)
     }
 
     pub(super) fn role_of(&self, item: usize) -> Role {
@@ -331,7 +345,7 @@ impl Lines {
             last = Some(area);
         }
         for (item, room) in grid.captions() {
-            match self.plan_of(item).heading {
+            match &self.plan_of(item).heading {
                 Some(Heading::Table) => style.table.draw_head(kit, pen, room.y),
                 Some(Heading::Caption(caption)) => {
                     pen.text(None, &ruler.body, (room.x + inset, room.y), caption, roles.text_dim, 1);

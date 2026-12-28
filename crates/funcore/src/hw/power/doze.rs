@@ -144,8 +144,13 @@ impl Doze {
         )
     }
 
+    /// How long the sleep lasted by `now_ns`, the suspends counted, which the clock behind it stands still in.
+    pub(crate) const fn length_ns(&self, now_ns: u64) -> u64 {
+        now_ns.saturating_sub(self.start_ns) + self.suspend_ns
+    }
+
     pub(crate) fn to_wake_line(&self, now_ns: u64) -> String {
-        let seconds = (now_ns.saturating_sub(self.start_ns) + self.suspend_ns) / NANOS_PER_SECOND;
+        let seconds = self.length_ns(now_ns) / NANOS_PER_SECOND;
         format!("wake: slept {seconds} s in {} suspends", self.suspends)
     }
 }

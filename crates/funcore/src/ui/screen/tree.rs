@@ -147,6 +147,7 @@ pub(super) const COST_ICON: &str = icon!("paid");
 pub(super) const POWER_ICON: &str = icon!("bolt");
 pub(super) const CLOCK_ICON: &str = icon!("schedule");
 const HOUSE: Node = screen(scene::HOUSE, icon!("home_iot_device"), Destination::House);
+const REMOTE: Node = screen(scene::REMOTE, icon!("tv_remote"), Destination::Remote);
 const DESK: Node = screen(scene::WERKBANK, icon!("handyman"), Destination::Desk);
 const CAMERA_ICON: &str = icon!("photo_camera");
 const MIC_ICON: &str = icon!("mic");
@@ -257,7 +258,7 @@ const FEATURES: [Node; 7] = [
     menu(Menu::Bell, BELL_ICON, &BELL_SETTINGS),
     extra(menu(Menu::Pokedex, POKEDEX_ICON, &POKEDEX_SETTINGS)),
 ];
-const SETTINGS: [Node; 15] = [
+const SETTINGS: [Node; 16] = [
     menu(Menu::Features, icon!("widgets"), &FEATURES),
     WIFI,
     menu(Menu::MobileData, CELL_ICON, &MOBILE_DATA_SETTINGS),
@@ -265,6 +266,7 @@ const SETTINGS: [Node; 15] = [
     VOLUME,
     THEMES,
     COLORS,
+    setting(scene::START_SCREEN, icon!("start"), Setting::StartScreen),
     CLOCK,
     PASSPHRASE,
     menu(Menu::UsbDrive, DRIVE_ICON, &DRIVE_SETTINGS),
@@ -277,9 +279,10 @@ const SETTINGS: [Node; 15] = [
 const CAMERA: Node = menu(Menu::Camera, CAMERA_ICON, &[PHOTO, VIDEO, PICTURES, VIDEOS]);
 const MIC: [Node; 2] = [AUDIO_NOTE, TRANSLATOR];
 
-pub(in crate::ui) const TREE: [Node; 12] = [
+pub(in crate::ui) const TREE: [Node; 13] = [
     CHAT,
     DESK,
+    REMOTE,
     HOUSE,
     SIGNAL,
     CALLS,
@@ -714,6 +717,7 @@ impl Ui {
             Destination::SimPin => self.open_pin(),
             Destination::Tunnel => self.open_tunnel(),
             Destination::House => self.open_house(),
+            Destination::Remote => self.open_remote(),
             Destination::Desk => self.open_desk(),
             Destination::Cost => self.open_cost(),
             Destination::Power => self.open_power(),
@@ -805,7 +809,12 @@ impl Ui {
             return self.leave_call();
         }
         self.let_go_staged();
-        if self.return_from_contacts() || self.return_from_chat(now_ns) || self.desk_back() || self.rail_back(now_ns) {
+        if self.return_from_contacts()
+            || self.return_from_chat(now_ns)
+            || self.desk_back()
+            || self.remote_back()
+            || self.rail_back(now_ns)
+        {
             return;
         }
         self.rolls.stamps.armed = None;
@@ -912,6 +921,7 @@ impl Ui {
             Destination::SimPin => self.write_pin_word(text),
             Destination::Tunnel => text.push_str(self.tunnel_word()),
             Destination::House => self.write_house_word(text),
+            Destination::Remote => self.write_remote_word(text),
             Destination::Desk => self.write_desk_word(text),
             Destination::Power => {
                 if let Some((level, _)) = self.charge.reading {

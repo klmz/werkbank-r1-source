@@ -12,6 +12,7 @@ All themes present the same screen tree (`TREE` in `ui/screen/tree.rs`), walked 
 |---|---|
 | `CHAT`, the robot's place, home's first in every theme: Stage's slot, Deck's card, Rail's first cell, and where the robot stands apart from the lines, Dial's, Terminal's and Companion's square and Pads' display, the robot itself ([Home and the menus](#home-and-the-menus)); its icon is the robot's drawing in the mark colour ([Style guide](style-guide.md#9-the-robot)); no other level lists it | no stage; opens the conversation |
 | `WERKBANK` | no stage; opens werkbank's projects ([Werkbank](werkbank.md)); in Rail on a click alone |
+| `REMOTE` | no stage; opens the dashboard made in Home Assistant for the device ([Remote](remote.md)); in Rail on a click alone |
 | `HOUSE` | no stage; opens Home Assistant's cards ([House](house.md)); in Rail on a click alone |
 | `SIGNAL` | no stage; opens Signal's conversations, or the link window while the R1 is not linked |
 | `CALLS` | no stage; opens Signal's calls; shown while the R1 is linked ([Calls](#calls)) |
@@ -21,7 +22,7 @@ All themes present the same screen tree (`TREE` in `ui/screen/tree.rs`), walked 
 | `WEB` | no stage; opens the browser |
 | `BELL` | no stage; opens the bell's list ([The bell](#the-bell)) |
 | `POKEDEX` | no stage; opens the Pokédex; an extra |
-| `SETTINGS` | `FEATURES`, `WIFI`, `MOBILE DATA`, `BRIGHTNESS`, `VOLUME`, `THEMES`, `COLORS`, `CLOCK`, `PASSPHRASE`, `USB DRIVE`, `COST`, `POWER`, `ABOUT`; `DEBUG` after `ABOUT` once unlocked |
+| `SETTINGS` | `FEATURES`, `WIFI`, `MOBILE DATA`, `BRIGHTNESS`, `VOLUME`, `THEMES`, `COLORS`, `START SCREEN`, `CLOCK`, `PASSPHRASE`, `USB DRIVE`, `COST`, `POWER`, `AUTO UPDATE`, `ABOUT`; `DEBUG` after `ABOUT` once unlocked |
 | `SETTINGS`, `FEATURES` | `ROBOT`, `SIGNAL`, `NOTES`, `NEWS`, `WEB`, `BELL`, and `POKEDEX`, an extra, each the settings of that feature ([Settings](#settings)) |
 | `SETTINGS`, `MOBILE DATA` | `MODEM` and `KEEP PIN`, two settings' lines, and `SIM PIN` between them; then `USB MODEM` and `VPN`, two settings' lines, and `TUNNEL` ([Mobile data](#mobile-data)) |
 | `SETTINGS`, `USB DRIVE` | `DRIVE`, a setting's line ([Settings](#settings)) |
@@ -38,6 +39,7 @@ In the other six themes each stage of the tree is a menu, a list of lines (`ui/s
 |---|---|
 | `CHAT` | `HOLD TO TALK` |
 | `WERKBANK` | what waits for the owner there as it was last read (`3 WAITING`), else `CHAT AND BOARD`, or `NOT PAIRED` ([Werkbank](werkbank.md)) |
+| `REMOTE` | the title of the dashboard it shows, or `NOT SET UP` ([Remote](remote.md)) |
 | `HOUSE` | how many cards there are (`2 CARDS`), `NO CARDS`, `NOT SET UP`, or why the last look came to nothing ([House](house.md)) |
 | `SIGNAL` | `3 UNREAD` or `ALL READ`; `LINK A PHONE` while the R1 is not linked |
 | `CALLS` | `2 MISSED` while calls not seen yet wait, else `NONE MISSED`, or `NO CALLS YET` |
@@ -109,6 +111,7 @@ Above the suggestions the robot speaks at most two lines: a greeting by hour (`G
 | `USB MODEM` | `MOBILE DATA` | `OFF`; on, how the router stands: `STARTING` until its thread first tells, `MODEM NOT READY` while the modem takes no asks for a connection, `MODEM` off among it, `NO ADAPTER THIS BOOT` where the gadget has no network adapter, `NO COMPUTER ON THE CABLE`, `CONNECTING`, `ONLINE`, `ONLINE, THROUGH THE TUNNEL`, `TUNNEL DOWN, BLOCKED`, `NO TUNNEL SET, BLOCKED` (`router::Standing`) | a switch: whether a computer on the cable is lent the modem's connection ([Network](../firmware/network.md#router)); off on a new device, kept as `usb_modem` |
 | `VPN` | `MOBILE DATA` | `MODEM THROUGH THE TUNNEL` or `OFF` | a switch: whether that computer's packets leave through the tunnel alone, none where the tunnel is down or no config is kept ([Network](../firmware/network.md#the-tunnel)); off on a new device, kept as `vpn` |
 | `DRIVE` (`usb`) | `USB DRIVE`, a level of `SETTINGS` after `PASSPHRASE` with this one line (`DRIVE_SETTINGS`) | `SHOWS THE FILES TO A COMPUTER` or `OFF` | a switch: whether a computer on the cable is shown the files as a read-only drive, decrypted; off, the drive holds no medium, and one that is in goes; off on a new device, kept as `usb_drive` ([Storage](../firmware/storage.md#usb-drive)) |
+| `START SCREEN` (`start`) | `SETTINGS`, after `COLORS` | `HOME`, `REMOTE` or `WERKBANK` | the three: the screen the device opens once it has started, and wakes on after two minutes or more asleep; one that rings, is in use or holds what is typed stays (`Ui::open_start`, `Ui::return_to_start`); home on a new device, which keeps the place a sleep left, kept as `start_screen` |
 | `AUTO UPDATE` (`system_update_alt`) | `SETTINGS`, after `POWER` | `OFF`; on, how the update stands: `ON` until it is first looked for, `LOOKING FOR ONE`, `UP TO DATE`, `FETCHING, 40%`, `WRITING`, `BUILD 126, REBOOT TO RUN IT`, `NOT REACHED, TRIES AGAIN`, `NO KEY IN THIS BUILD` | a switch: whether newer firmware is fetched and written by itself ([Update](../firmware/update.md)); on on a new device, kept as `auto_update` |
 | `LIMIT` | `COST` | `$25 A MONTH` or `NONE` | $1, $2, $5, $10, $20, $25, $50, $100, none ([Services](services.md#spending-limit)); at the limit every screen that asks a service for new work says `LIMIT REACHED` |
 

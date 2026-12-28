@@ -33,6 +33,7 @@ use crate::pokedex::Pokedex;
 use crate::power::alarm::Alarm;
 use crate::power::battery::Meter;
 use crate::power::sleep::Gate;
+use crate::remote::Remote;
 use crate::router::Router;
 use crate::rundown::Rundown;
 use crate::signal::{Drafts, Signal};
@@ -86,7 +87,7 @@ sources! {
     Console, Uevent, Battery, Storage, Camera, Tilt, Gallery, Settings, Radio, Magic, Cost, Time, Logs, Suspend, Memos,
     Scribe, Talk, Editor, Aloud, Rundown, #[cfg(feature = "debug-shell")] Shell, About, Frames, Chat, Keys,
     Pokedex, Signal, Drafts, Bell, Cell, Microphone, Web, Setter, Curator, Router, Calls, Update, House, HouseAlarm,
-    Desk, DeskTalk,
+    Desk, DeskTalk, Remote,
 }
 
 fn mark_slot(cmdline: &str) -> bool {
@@ -163,6 +164,7 @@ struct Parts {
     calls: Calls,
     updater: Updater,
     house: House,
+    remote: Remote,
     desk: Desk,
     desk_talk: Talk,
     cost: Cost,
@@ -196,6 +198,7 @@ impl Parts {
             self.calls.is_off(),
             self.updater.is_off(),
             self.house.is_off(),
+            self.remote.is_off(),
             self.desk.is_off(),
             self.desk_talk.is_off(),
             self.editor.is_off(),

@@ -1,12 +1,18 @@
+use super::Screen;
 use super::action::Action;
 use super::typing::KeyboardId;
+use crate::domain::chat::tools::Destination;
 use crate::domain::rundown;
+use crate::domain::settings::Start;
+use crate::domain::uses::Use;
 use crate::hw::power::doze::Doze;
 use crate::input::Event;
 use crate::ui::Ui;
 use alloc::string::String;
 
 pub(crate) const IDLE_TO_SLEEP_NS: u64 = 60_000_000_000;
+// How long a sleep lasts after which the device wakes on the screen the owner starts on, not where it was left.
+const LEFT_NS: u64 = 120_000_000_000;
 pub(crate) const DARK_UNDER_TASK_NS: u64 = 15_000_000_000;
 
 impl Ui {
@@ -37,16 +43,64 @@ impl Ui {
 
     /// Notes the device's wake; returns the wake's log line.
     pub fn note_wake(&mut self, now_ns: u64, is_for_cable: bool) -> Option<String> {
-        let wake_line = self.doze.take().map(|doze| doze.to_wake_line(now_ns));
+        let doze = self.doze.take();
+        let was_left = doze.as_ref().is_some_and(|doze| doze.length_ns(now_ns) >= LEFT_NS);
+        let wake_line = doze.map(|doze| doze.to_wake_line(now_ns));
         (self.used_at, self.input_at) = (Some(now_ns), Some(now_ns));
         (self.is_dark, self.is_touch_swallowed) = (false, false);
         if is_for_cable {
             self.robot.rouse(now_ns);
         } else {
             self.robot.wake(now_ns);
+            if was_left {
+                self.return_to_start(now_ns);
+            }
             self.press_waking(true, now_ns);
         }
         wake_line
+    }
+
+    // The screen the device starts and wakes on, where that is not home.
+    fn start_destination(&self) -> Option<Destination> {
+        match self.settings.start {
+            Start::Home => None,
+            Start::Remote => Some(Destination::Remote),
+            Start::Desk => Some(Destination::Desk),
+        }
+    }
+
+    fn walk_to_start(&mut self, now_ns: u64) {
+        if let Some(destination) = self.start_destination() {
+            self.reach(&|content| content.runs(Use::Open(destination)), true, now_ns);
+        }
+    }
+
+    // Opens the start screen once the settings count and the safe is open, unless the owner went elsewhere meanwhile.
+    pub(in crate::ui) fn open_start(&mut self, now_ns: u64) {
+        if !self.is_start_due || !self.are_settled() || self.is_rise_barred() {
+            return;
+        }
+        self.is_start_due = false;
+        if self.is_at_home() {
+            self.walk_to_start(now_ns);
+        }
+    }
+
+    // Shows the start screen in place of the one left long ago, unless that is in use or holds what is typed.
+    fn return_to_start(&mut self, now_ns: u64) {
+        let is_held =
+            matches!(self.screen, Some(Screen::Key | Screen::Safe | Screen::Ring | Screen::Incoming | Screen::Call));
+        let is_there = match self.settings.start {
+            Start::Home => true,
+            Start::Remote => self.screen == Some(Screen::Remote),
+            Start::Desk => self.screen == Some(Screen::Desk),
+        };
+        if is_held || is_there || self.is_rise_barred() || self.keys_up().is_some() || self.is_in_use() {
+            return;
+        }
+        self.leave_screen();
+        self.walk_to_start(now_ns);
+        self.passage = None;
     }
 
     pub(crate) fn fall_asleep(&mut self, now_ns: u64) -> Action {

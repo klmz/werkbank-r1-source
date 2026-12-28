@@ -203,6 +203,8 @@ pub enum Destination {
     Tunnel,
     // Home Assistant's cards.
     House,
+    // The dashboard made in Home Assistant for the device.
+    Remote,
     // werkbank's projects, threads and proposals.
     Desk,
     Cost,
@@ -304,7 +306,7 @@ enum Action {
 }
 
 // The actions of use_device, in the order it declares them: every screen and every menu of the tree by a word of its own.
-const ACTIONS: [(&str, Action); 55] = [
+const ACTIONS: [(&str, Action); 56] = [
     ("open_photo_camera", Action::Open(Destination::PhotoCamera)),
     ("open_video_camera", Action::Open(Destination::VideoCamera)),
     ("open_pictures", Action::Open(Destination::Pictures)),
@@ -331,6 +333,7 @@ const ACTIONS: [(&str, Action); 55] = [
     ("open_sim_pin", Action::Open(Destination::SimPin)),
     ("open_tunnel", Action::Open(Destination::Tunnel)),
     ("open_home_assistant", Action::Open(Destination::House)),
+    ("open_remote", Action::Open(Destination::Remote)),
     ("open_werkbank", Action::Open(Destination::Desk)),
     ("open_cost", Action::Open(Destination::Cost)),
     ("open_power", Action::Open(Destination::Power)),
@@ -643,7 +646,7 @@ mod tests {
         assert!(
             changes.contains("1, 2, 5, 10, 20, 25, 50 or 100 dollars")
                 && changes.contains("claude-haiku-5-5, claude-sonnet-5-6, claude-opus-5-6 or claude-fable-5-2")
-                && changes.contains("for pokedex_language en, de, fr, es or it.")
+                && changes.contains("for pokedex_language en, de, fr, es or it; for start_screen, ")
                 && changes.contains("\"robot_reasoning\""),
             "{changes}"
         );
@@ -916,6 +919,7 @@ mod tests {
             (act("open_sim_pin", None), Some(Act::Open(Destination::SimPin))),
             (act("open_tunnel", None), Some(Act::Open(Destination::Tunnel))),
             (act("open_home_assistant", None), Some(Act::Open(Destination::House))),
+            (act("open_remote", None), Some(Act::Open(Destination::Remote))),
             (act("open_werkbank", None), Some(Act::Open(Destination::Desk))),
             (act("open_debug", None), Some(Act::Open(Destination::Debug))),
             (act("open_settings", None), Some(Act::Enter(Menu::Settings))),

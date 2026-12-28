@@ -67,7 +67,7 @@ const SCAN_LINE: usize = 0;
 const ADDRESS_LINE: usize = 1;
 const SETUP_LINES: usize = 2;
 
-const fn fault_word(fault: Fault) -> &'static str {
+pub(super) const fn fault_word(fault: Fault) -> &'static str {
     match fault {
         Fault::Offline => cause_word(Cause::NoNetwork),
         Fault::NoAnswer => cause_word(Cause::NoAnswer),
@@ -152,7 +152,8 @@ impl Ui {
     /// Takes the report of Home Assistant's thread; true if the screen changed.
     #[must_use]
     pub fn take_house_report(&mut self, report: Report, now_ns: u64) -> bool {
-        let Report { standing, cards, states, has_news, is_kept, fault } = report;
+        let Report { standing, cards, states, has_news, is_kept, fault, access: _ } = report;
+        let was_led = self.house_card_count() > 0;
         let mut has_changed = standing.is_some() || cards.is_some() || fault.is_some();
         if let Some(standing) = standing {
             self.house.standing = standing;
@@ -172,7 +173,8 @@ impl Ui {
             self.notice(true);
         }
         let is_window_changed = is_kept.is_some_and(|is_kept| self.note_piece_kept(is_kept, now_ns));
-        has_changed && self.note_house_change() || is_window_changed
+        let is_remote_changed = has_changed && self.note_remote_house(was_led);
+        has_changed && self.note_house_change() || is_remote_changed || is_window_changed
     }
 
     // Keeps the chosen line on what it stood on as cards come and go around it, so that a click never lands on a button that moved there; where that is gone, on the first card's title.
@@ -192,6 +194,10 @@ impl Ui {
             self.lay_house();
         }
         self.redeal_lines(&[Use::Open(Destination::House)]) || does_show
+    }
+
+    pub(super) fn house_card_count(&self) -> usize {
+        self.house.panel.card_count()
     }
 
     pub(super) const fn is_house_ready(&self) -> bool {

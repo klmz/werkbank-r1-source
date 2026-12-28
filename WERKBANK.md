@@ -136,3 +136,11 @@ Without Claude's key the robot, summaries and news don't work; without Gemini's 
 ## Home Assistant
 
 In Home Assistant: *Settings → Devices & services → Miniem → Configure*. It makes a token and shows it with the address as one QR code. On the R1: **HOUSE**, **SCAN QR CODE**. Don't share a picture of that code: whoever has it is in your Home Assistant as you.
+
+### The R1 as a remote
+
+1. In Home Assistant: *Settings → Dashboards → Add dashboard*, titled `R1`. A dashboard whose address or title begins with `r1` is found by itself; any other is chosen on the R1, on the last line of **REMOTE**.
+2. Fill it with the ordinary editor: tile, button, entity and entities cards, under headings. What changes there shows on the R1 at once.
+3. On the R1: **SETTINGS**, **START SCREEN**, turn to **REMOTE**, click. It starts there, and wakes there after two minutes asleep.
+
+A click or a tap switches. Holding the button, or a finger, on a lamp, a blind, a thermostat or a volume gives the wheel to its value; a click ends that. A lock or a garage door opens on a second click.

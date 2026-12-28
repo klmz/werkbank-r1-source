@@ -44,8 +44,13 @@ enum Pull {
 
 impl Touch {
     /// Whether the finger has stayed where it came down.
-    const fn is_tap(&self) -> bool {
+    pub(super) const fn is_tap(&self) -> bool {
         self.drag.is_none() && self.has_stayed()
+    }
+
+    /// Takes a finger that rested as one that draws from here on, and taps nothing as it lifts.
+    pub(super) const fn hold(&mut self, now_ns: u64) {
+        self.drag = Some(Drag { last: self.at, last_ns: now_ns, speed: 0.0, run: 0, has_turned: false });
     }
 
     const fn has_stayed(&self) -> bool {
@@ -56,7 +61,7 @@ impl Touch {
 
 impl Ui {
     fn pull(&self, screen: Option<Screen>) -> Option<Pull> {
-        if self.staged_shown().is_some() {
+        if self.staged_shown().is_some() || self.is_remote_turning() {
             return Some(Pull::Value);
         }
         match screen {

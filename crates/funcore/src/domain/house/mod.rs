@@ -147,6 +147,12 @@ impl Access {
         Some(call.repeatable(method == GET))
     }
 
+    /// Where its WebSocket is and the token it takes there; none while either is missing.
+    pub(super) fn socket(&self) -> Option<(Target, String)> {
+        let target = Target::parse(&format!("{SECURE}{}/api/websocket", self.address.as_ref()?))?;
+        Some((target, self.token.clone()?))
+    }
+
     // Tells the integration of the device; without a push token, as the device asks by itself.
     fn registration(&self) -> Option<Call> {
         let body = format!(
@@ -230,12 +236,12 @@ fn quote(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl-_x";
 
-    pub(super) fn access() -> Access {
+    pub(crate) fn access() -> Access {
         Access::new(&[7; DEVICE_BYTES]).with(Piece::parse(&format!("https://ha.example.org {TOKEN}")).unwrap())
     }
 

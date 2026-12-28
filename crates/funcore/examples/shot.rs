@@ -19,6 +19,7 @@ use r1_funcore::domain::cost::{Figure, to_figures};
 use r1_funcore::domain::device::{self, Part};
 use r1_funcore::domain::dialogue::Turn;
 use r1_funcore::domain::gallery::{Kind, Label, Stamp, Thumbnail};
+use r1_funcore::domain::house::{Access, Piece, State as HouseState};
 use r1_funcore::domain::magic::{Progress, Stage};
 use r1_funcore::domain::memos::state::Report as NotesReport;
 use r1_funcore::domain::memos::{Memo, Request};
@@ -30,6 +31,7 @@ use r1_funcore::domain::paper::pages::to_pages;
 use r1_funcore::domain::paper::sheet::{self, Subject};
 use r1_funcore::domain::pokedex::entry::Entry as PokedexEntry;
 use r1_funcore::domain::pokedex::state::Article;
+use r1_funcore::domain::remote::{Next as RemoteNext, State as RemoteState};
 use r1_funcore::domain::router::{Report as RouterReport, Standing};
 use r1_funcore::domain::rundown;
 use r1_funcore::domain::settings::Settings;
@@ -199,6 +201,8 @@ enum Stock {
     Spellings,
     Calls,
     Day(&'static [(EntryKind, &'static str)]),
+    // Home Assistant's connection, with the dashboard made for the device.
+    House,
 }
 
 // What comes to the screen the walk led to, or is done on it.
@@ -217,6 +221,8 @@ enum Act {
     Deletion,
     // The alarm and the timer are due, and ring in their window.
     Ring,
+    // A hold of the button, which gives the wheel to the value of the chosen tile, and that many detents up.
+    Turn(i32),
 }
 
 // Whose microphone is heard.
@@ -277,6 +283,17 @@ const fn call(name: &'static str, walk: &'static [Step], acts: &'static [Act]) -
     shot(name, walk).with(Stock::Calls).then(acts)
 }
 
+const HOLD_NS: u64 = NANOS_PER_SECOND;
+const TURNED_FRAMES: usize = 60;
+const HOUSE_CODE: &str = "https://ha.example.org eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl-_x";
+// What Home Assistant says in a conversation, with a dashboard of two views and a view reached by a tile alone.
+const HOUSE_TALK: [&str; 5] = [
+    r#"{"type":"auth_required"}"#,
+    r#"{"type":"auth_ok"}"#,
+    r#"{"id":1,"type":"result","success":true,"result":[{"url_path":"r1-remote","title":"R1"},{"url_path":"energy-now","title":"Energy"}]}"#,
+    r#"{"id":3,"type":"result","success":true,"result":{"views":[{"title":"Living room","path":"living","sections":[{"cards":[{"type":"heading","heading":"Lights"},{"type":"tile","entity":"light.dining"},{"type":"tile","entity":"light.floor","icon":"mdi:floor-lamp"},{"type":"tile","entity":"switch.tree","icon":"mdi:pine-tree"},{"type":"button","entity":"scene.movie","name":"Movie night","icon":"mdi:movie-open"}]},{"cards":[{"type":"heading","heading":"Comfort"},{"type":"tile","entity":"climate.living"},{"type":"tile","entity":"cover.window"},{"type":"tile","entity":"media_player.tv"},{"type":"tile","entity":"sensor.outside"},{"type":"tile","entity":"lock.front"}]}]},{"title":"Bedroom","cards":[{"type":"entities","title":"Bedroom","entities":["light.bed","cover.bed","fan.bed"]}]}]}}"#,
+    r#"{"id":4,"type":"event","event":{"a":{"light.dining":{"s":"on","a":{"friendly_name":"Dining table","brightness":153,"supported_color_modes":["brightness"]}},"light.floor":{"s":"off","a":{"friendly_name":"Floor lamp","supported_color_modes":["brightness"]}},"switch.tree":{"s":"on","a":{"friendly_name":"Christmas tree"}},"scene.movie":{"s":"2026-12-27T20:00:00+00:00","a":{"friendly_name":"Movie"}},"climate.living":{"s":"heat","a":{"friendly_name":"Heating","temperature":20.5,"current_temperature":19.8,"min_temp":7,"max_temp":30,"target_temp_step":0.5,"hvac_action":"heating"}},"cover.window":{"s":"open","a":{"friendly_name":"Blinds by the window","current_position":40,"supported_features":15}},"media_player.tv":{"s":"unavailable","a":{"friendly_name":"Television","device_class":"tv"}},"sensor.outside":{"s":"3.4","a":{"friendly_name":"Outside","device_class":"temperature","unit_of_measurement":"°C"}},"lock.front":{"s":"locked","a":{"friendly_name":"Front door"}},"light.bed":{"s":"off","a":{"friendly_name":"Bed"}},"cover.bed":{"s":"closed","a":{"friendly_name":"Curtains","device_class":"curtain"}},"fan.bed":{"s":"on","a":{"friendly_name":"Fan","percentage":50,"percentage_step":25}}}}}"#,
+];
 const TO_RUNDOWNS: [Step; 4] = [Open("SETTINGS"), Open("FEATURES"), Open("NEWS"), Open("SECTIONS")];
 const TO_SPELLINGS: [Step; 4] = [Open("SETTINGS"), Open("FEATURES"), Open("SIGNAL"), Open("SPELLINGS")];
 // The newest call of the log, called back with sound alone, or with this side's picture.
@@ -292,10 +309,14 @@ const KEY_ROWS: usize = 4;
 // A call's ending and a note show for a second: what is rendered of them stands half of that.
 const ENDING_FRAMES: u64 = NANOS_PER_SECOND / 2 / FRAME_NS;
 
-const SCREENS: [Shot; 112] = [
+const SCREENS: [Shot; 116] = [
     shot("home", &[]),
     shot("werkbank", &[Open("WERKBANK")]),
     shot("house", &[Open("HOUSE")]),
+    shot("remote", &[Open("REMOTE")]).with(Stock::House),
+    shot("remote turned", &[Open("REMOTE")]).with(Stock::House).then(&[Act::Turn(4)]),
+    shot("remote view", &[Open("REMOTE"), Lines(9)]).with(Stock::House),
+    shot("remote choice", &[Open("REMOTE"), Lines(10)]).with(Stock::House),
     shot("home alarm", &[]).with(Stock::Alarm(Some(Way::Wifi))),
     shot("home alarm offline", &[]).with(Stock::Alarm(None)),
     shot("home mobile", &[]).with(Stock::Mobile),
@@ -1448,6 +1469,27 @@ fn home_turns(folder: &str, degrees: i32) {
     }
 }
 
+// Has the interface told of a connection to Home Assistant, and of the dashboard there as its thread tells it.
+fn show_house(ui: &mut Ui) {
+    let piece = Piece::parse(HOUSE_CODE).expect("an address and a token");
+    let access = Access::new(&[7; 16]).with(piece);
+    let mut house = HouseState::default();
+    house.next(0);
+    house.end_read(Some(access.clone()));
+    ui.take_house_report(house.take_report(), 0);
+    let mut remote = RemoteState::default();
+    remote.next(0);
+    remote.end_read(None);
+    remote.set_access(Some(access));
+    remote.want(true);
+    let RemoteNext::Talk(_, mut talk) = remote.next(0) else { panic!("the dashboard is asked for") };
+    for message in HOUSE_TALK {
+        talk.take(message, 0).expect("Home Assistant answers");
+        remote.exchange(&mut talk, 0).expect("it is there");
+    }
+    ui.take_remote_report(remote.take_report(), 0);
+}
+
 impl Stock {
     fn put(self, ui: &mut Ui) {
         ui.take_signal_report(if matches!(self, Stock::Unlinked) { fake_link() } else { fake_signal(None) }, 0);
@@ -1472,6 +1514,7 @@ impl Stock {
             Stock::Spellings => drop(ui.recall_spellings(Spellings::parse(SPELLINGS))),
             Stock::Calls => drop(ui.take_call_log(Some(fake_log()), Some(fake_callees()))),
             Stock::Day(day) => drop(ui.set_chat_day(NEWS_DAY, to_entries(day))),
+            Stock::House => show_house(ui),
         }
     }
 }
@@ -1495,6 +1538,18 @@ impl Act {
                 ui.take_rundowns_report(RundownsReport { phase: Phase::Idle, changes }, *now);
             }
             Act::Ring => drop(ui.ring(SAMPLE_ALARM, *now)),
+            Act::Turn(detents) => {
+                ui.handle(Event::PttDown, *now);
+                *now += HOLD_NS;
+                ui.tick(*now);
+                ui.handle(Event::PttUp, *now);
+                ui.handle(Event::Wheel(-detents), *now);
+                for _ in 0..TURNED_FRAMES {
+                    *now += FRAME_NS;
+                    ui.tick(*now);
+                }
+                return;
+            }
         }
         settle(ui, now);
     }

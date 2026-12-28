@@ -29,6 +29,7 @@ pub(crate) const USB_MODEM: &str = "USB MODEM";
 pub(crate) const VPN: &str = "VPN";
 pub(crate) const TUNNEL: &str = "TUNNEL";
 pub(crate) const HOUSE: &str = "HOUSE";
+pub(crate) const REMOTE: &str = "REMOTE";
 pub(crate) const WERKBANK: &str = "WERKBANK";
 pub(crate) const BRIGHTNESS: &str = "BRIGHTNESS";
 pub(crate) const VOLUME: &str = "VOLUME";
@@ -43,6 +44,7 @@ pub(crate) const COST: &str = "COST";
 pub(crate) const POWER: &str = "POWER";
 pub(crate) const ABOUT: &str = "ABOUT";
 pub(crate) const AUTO_UPDATE: &str = "AUTO UPDATE";
+pub(crate) const START_SCREEN: &str = "START SCREEN";
 pub(crate) const DEBUG: &str = "DEBUG";
 pub(super) const ROBOT: &str = "ROBOT";
 pub(crate) const EVERYTHING: &str = "EVERYTHING";
@@ -207,6 +209,7 @@ pub enum Scene {
     House,
     // The keys a card's value or the address is typed on.
     HouseKeys,
+    Remote,
     DeskCode(KeyStep),
     Desk,
     DeskPage { is_typing: bool },
@@ -293,6 +296,7 @@ impl Scene {
             Scene::HouseCode(step) => (HOUSE, step.to_word()),
             Scene::House => (HOUSE, ""),
             Scene::HouseKeys => ("KEYBOARD", HOUSE),
+            Scene::Remote => (REMOTE, ""),
             Scene::DeskCode(step) => (WERKBANK, step.to_word()),
             Scene::Desk => (WERKBANK, ""),
             Scene::DeskPage { is_typing } => ("WERKBANK PAGE", keys_word(is_typing)),
@@ -370,6 +374,7 @@ mod tests {
             (Scene::Spelling, ("KEYBOARD", "SPELLING")),
             (Scene::House, ("HOUSE", "")),
             (Scene::HouseKeys, ("KEYBOARD", "HOUSE")),
+            (Scene::Remote, ("REMOTE", "")),
             (Scene::HouseCode(KeyStep::Keeping), ("HOUSE", "KEEPING")),
             (Scene::Desk, ("WERKBANK", "")),
             (Scene::DeskPage { is_typing: true }, ("WERKBANK PAGE", "KEYS")),

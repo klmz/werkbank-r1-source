@@ -61,6 +61,8 @@ pub struct Found {
 /// What the main loop is told.
 #[derive(Default)]
 pub struct Report {
+    /// The connection as it is kept, where that changed.
+    pub access: Option<Option<Access>>,
     pub(crate) standing: Option<Standing>,
     pub(crate) cards: Option<Vec<Card>>,
     pub(crate) states: Option<Vec<(String, String)>>,
@@ -213,6 +215,7 @@ impl State {
 
     fn set_access(&mut self, access: Option<Access>) {
         self.report.standing = Some(access.as_ref().map(Access::standing).unwrap_or_default());
+        self.report.access = Some(access.clone());
         self.access = access;
         (self.is_read, self.is_registered, self.looked_s, self.newest_ms) = (true, false, None, None);
         (self.has_failed, self.is_busy) = (false, false);

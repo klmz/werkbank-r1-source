@@ -94,7 +94,7 @@ pub(super) fn paint_row(kit: &Kit<'_>, plate: &mut Surface<'_>, item: &Item, sty
             let (under, plain) = (cut(text.trim(), ruler.body.cells(room)), Lettering::default());
             plate.text(plate.bounds(), &ruler.body, (left, top + large), under, roles.text_dim, 1, plain);
         }
-        Role::Plain | Role::Action => {
+        Role::Plain | Role::Action | Role::Control(..) => {
             let is_alone = item.word.is_empty() && item.text.is_empty() && item.palette.is_none();
             let top = if is_alone { (height - large) / 2 } else { top };
             paint_field(kit, plate, &ruler.heading, (left, top), &to_row_name(item), room, ink);

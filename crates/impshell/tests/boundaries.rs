@@ -128,6 +128,7 @@ const SHELL_LAYERS: [&[&str]; 17] = [
         "memos",
         "news",
         "pokedex",
+        "remote",
         "router",
         "rundown",
         "signal",

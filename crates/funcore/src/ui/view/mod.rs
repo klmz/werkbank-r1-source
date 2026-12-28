@@ -51,9 +51,9 @@ impl Ui {
         }
     }
 
-    // A value staged on its line steps as a setting's screen does, whichever way the dial rolls.
+    // A value staged on its line, or turned on its tile, steps as a setting's screen does, whichever way the dial rolls.
     pub(super) fn wheel_way(&self, detents: i32) -> i32 {
-        let does_roll = self.does_dial_roll() && self.staged_shown().is_none();
+        let does_roll = self.does_dial_roll() && self.staged_shown().is_none() && !self.is_remote_turning();
         if does_roll || self.does_drum_show() { detents.saturating_neg() } else { detents }
     }
 

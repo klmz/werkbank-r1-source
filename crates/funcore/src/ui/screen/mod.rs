@@ -23,6 +23,7 @@ pub(super) mod pin;
 mod pokedex;
 pub(super) mod power;
 pub(super) mod reader;
+pub(super) mod remote;
 pub(super) mod roll;
 pub(super) mod rundowns;
 pub(super) mod safe;
@@ -122,6 +123,8 @@ pub(super) enum Screen {
     House,
     // The keys a card's value or Home Assistant's address is typed on.
     HouseKeys,
+    // The dashboard made in Home Assistant for the device.
+    Remote,
     // werkbank: its projects or what stands in one, the page of a thread or a proposal, and the PIN that approves one.
     Desk,
     DeskPage,
