@@ -50,8 +50,16 @@ jobs:
         run: cargo clippy -p r1-impshell --no-default-features --all-targets -- -D warnings
       - if: always()
         run: cargo fmt --all -- --check
-      - if: always()
-        run: cargo r1 visibility
+
+  # Takes longer than all other checks together, so it has a runner of its own.
+  visibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo r1 visibility
 
   build:
     needs: key
@@ -60,11 +68,14 @@ jobs:
     outputs:
       number: ${{ steps.number.outputs.number }}
     steps:
-      # The kernel's trees, LLVM and Rabbit's firmware need more room than the runner has free.
+      # The kernel's trees, LLVM and Rabbit's firmware take 21 GB. Making room takes up to two minutes, so it is done only on a runner that has less than twice that free.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
+          if (( $(df --output=avail -BG / | tail -n 1 | tr -dc 0-9) < 42 )); then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
 
       - uses: actions/checkout@v4
         with:
@@ -108,7 +119,7 @@ jobs:
           retention-days: 14
 
   release:
-    needs: [key, checks, build]
+    needs: [key, checks, visibility, build]
     if: needs.key.outputs.public != ''
     runs-on: ubuntu-24.04
     permissions:
