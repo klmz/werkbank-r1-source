@@ -40,10 +40,17 @@ pub struct Scanner {
 }
 
 impl Scanner {
-    /// The bytes of the symbol a picture of pixel words in `format`, `width` to a line, shows.
+    /// The bytes of the symbol a picture of pixel words in `format`, `width` to a line, shows, dark on light or, as on a page at night, light on dark.
     pub fn scan(&mut self, words: &[u32], width: usize, format: PixelFormat) -> Option<Vec<u8>> {
         to_luma(words, format, &mut self.light);
-        self.find(width)
+        self.find_either(width)
+    }
+
+    fn find_either(&mut self, width: usize) -> Option<Vec<u8>> {
+        self.find(width).or_else(|| {
+            self.light.iter_mut().for_each(|light| *light = u8::MAX - *light);
+            self.find(width)
+        })
     }
 
     fn find(&mut self, width: usize) -> Option<Vec<u8>> {
@@ -515,7 +522,7 @@ mod tests {
     use crate::codec::qr::make;
 
     fn scan(light: &[u8], width: usize) -> Option<Vec<u8>> {
-        Scanner { light: light.to_vec(), ..Scanner::default() }.find(width)
+        Scanner { light: light.to_vec(), ..Scanner::default() }.find_either(width)
     }
 
     fn picture(
@@ -615,6 +622,19 @@ mod tests {
                     symbol.side()
                 );
             }
+        }
+    }
+
+    // As Home Assistant shows an address and a token at night: its card's dark grey, its writing's light one.
+    #[test]
+    fn light_on_dark() {
+        let text = ["https://abcdefghijklmnopqrstuvwxyz012345.ui.nabu.casa ", &"eyJhbGciOi_-.".repeat(14)].concat();
+        let symbol = make(text.as_bytes(), Level::Low).unwrap();
+        let (width, corners) = (464, [(30.0, 25.0), (430.0, 35.0), (425.0, 440.0), (22.0, 428.0)]);
+        for (at, colours) in [(225, 28), (28, 225)].into_iter().enumerate() {
+            let light = picture(&symbol, (width, width), corners, colours);
+            assert_eq!(scan(&light, width).as_deref(), Some(text.as_bytes()), "{colours:?}, sharp");
+            assert_eq!(scan(&blur(&light, width, at), width).as_deref(), Some(text.as_bytes()), "{colours:?}, blurred");
         }
     }
 

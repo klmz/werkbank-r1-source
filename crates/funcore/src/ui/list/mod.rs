@@ -140,6 +140,8 @@ impl ListStyle {
             | Form::Icon
             | Form::Pad(_)
             | Form::Cap
+            | Form::Sheet
+            | Form::Plate(_)
             | Form::Band => (1, band),
         }
     }
@@ -323,7 +325,7 @@ impl Lines {
             if let Some(above) = above {
                 let y = (above.bottom() + area.y) / 2;
                 if !is_beside_frame(y) {
-                    pen.fill(Rect::new(area.x + inset, y, area.w - 2 * inset, RULE), roles.rule);
+                    pen.fill(Rect::new(area.x + inset, y, area.w - 2 * inset, RULE), roles.neatline());
                 }
             }
             last = Some(area);

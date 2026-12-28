@@ -167,7 +167,8 @@ impl Corner {
             CornerStyle::Top => {
                 pen.fill(Rect::new(0, 0, ruler.width, ruler.top_line_height()), roles.background);
                 if let Some((time, day)) = facts.clock {
-                    let day_left = pen.text(None, &ruler.heading, (gap, gap), time, roles.text, 1) + gap;
+                    let time_top = (ruler.top_line_height() - ruler.title.height as i32) / 2;
+                    let day_left = pen.text(None, &ruler.title, (gap, time_top), time, roles.text, 1) + gap;
                     let day_top = gap + ruler.large() - ruler.small();
                     pen.text(None, &ruler.body, (day_left, day_top), day, roles.text_dim, 1);
                 }

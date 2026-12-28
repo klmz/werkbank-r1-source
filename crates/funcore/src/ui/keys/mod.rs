@@ -51,7 +51,7 @@ fn cap_colour(kit: &Kit<'_>, is_valid: bool, cap: &Cap) -> Color {
 
 fn draw_caps(pen: &mut Pen<'_, '_>, kit: &Kit<'_>, keyboard: &Keyboard, icons: &[Icon; 4], ground: Color) {
     let (ruler, roles) = (kit.ruler, kit.roles);
-    let (cell, line, small_cell, small) = (ruler.cell(), ruler.large(), ruler.small_cell(), ruler.small());
+    let (line, small) = (ruler.large(), ruler.small());
     let side = ruler.width / COLUMNS;
     let mut glyph = [0u8; 4];
     let is_valid = keyboard.is_valid();
@@ -69,11 +69,18 @@ fn draw_caps(pen: &mut Pen<'_, '_>, kit: &Kit<'_>, keyboard: &Keyboard, icons: &
                 _ => None,
             };
             if let Some(label) = label {
-                let at = (x - label.len() as i32 * small_cell / 2, y - small / 2);
-                pen.text(None, &ruler.body, at, label, colour, 1);
+                let at = (x - ruler.prose.text_width(label) / 2, y - small / 2);
+                pen.text(None, &ruler.prose, at, label, colour, 1);
             } else if let Key::Char(character) = cap.key {
                 let text = character.encode_utf8(&mut glyph);
-                pen.text(None, &ruler.heading, (x - cell / 2, y - line / 2), text, colour, 1);
+                pen.text(
+                    None,
+                    &ruler.prose_heading,
+                    (x - ruler.prose_heading.text_width(text) / 2, y - line / 2),
+                    text,
+                    colour,
+                    1,
+                );
             }
         }
         pen.cover(colour, ground, |mask| {
@@ -104,9 +111,9 @@ fn draw_large(pen: &mut Pen<'_, '_>, kit: &Kit<'_>, (character, key, growth): (c
         surface.fill(bounds, roles.background);
         draw_frame(surface, bounds, bold, roles.glow);
         let (at, plain) = ((inset, inset), Lettering::default());
-        surface.text(bounds, &ruler.heading, at, character.encode_utf8(&mut [0u8; 4]), roles.glow, LARGE, plain);
+        surface.text(bounds, &ruler.typed_heading, at, character.encode_utf8(&mut [0u8; 4]), roles.glow, LARGE, plain);
     };
-    let id = Name::default().word(u64::from(character)).word(ruler.heading.id).number(inset);
+    let id = Name::default().word(u64::from(character)).word(ruler.typed_heading.id).number(inset);
     let id = id.colour(roles.glow).colour(roles.background).value();
     let (area, size, bounds) = (mix_rect(key, full_area, growth), (width as usize, height as usize), pen.bounds());
     if area == full_area {
@@ -138,14 +145,21 @@ pub(super) fn draw_keys(pen: &mut Pen<'_, '_>, kit: &Kit<'_>, keyboard: &Keyboar
     }
     draw_caps(pen, kit, keyboard, caps.icons, ground);
     if let Some((cells, selection)) = keyboard.offer_cells() {
-        let (cell, line) = (ruler.cell(), ruler.large());
+        let line = ruler.large();
         for (at, (form, area)) in cells.enumerate() {
             pen.fill(area, roles.background);
             let colour = if Some(at) == selection { roles.glow } else { roles.text };
             let (x, y) = area.middle();
             let mut glyph = [0u8; 4];
             let form = form.encode_utf8(&mut glyph);
-            pen.text(None, &ruler.heading, (x - cell / 2, y - line / 2), form, colour, 1);
+            pen.text(
+                None,
+                &ruler.prose_heading,
+                (x - ruler.prose_heading.text_width(form) / 2, y - line / 2),
+                form,
+                colour,
+                1,
+            );
             if Some(at) == selection {
                 draw_frame(pen, area, bold, roles.glow);
             }

@@ -1,4 +1,4 @@
-use super::Surface;
+use super::{Surface, halves, toward_halves};
 use crate::base::pixel::Color;
 use crate::gfx::Rect;
 use crate::gfx::emoji::Emoji;
@@ -36,6 +36,9 @@ impl Surface<'_> {
         scale: i32,
         lettering: Lettering,
     ) -> i32 {
+        if font.set.is_some() {
+            return self.text_in_faces(within, font, (x, y), text, ink, scale, lettering);
+        }
         if scale > 1 {
             debug_assert!(lettering == Lettering::default(), "letters grown are drawn plain");
             return self.text_scaled(within, font, (x, y), text, ink, scale);
@@ -91,6 +94,68 @@ impl Surface<'_> {
         after
     }
 
+    // Letters in the font's faces, their edges mixed with what they stand on; one the faces lack is drawn as the font has it.
+    #[allow(clippy::too_many_arguments)]
+    fn text_in_faces(
+        &mut self,
+        within: Rect,
+        font: &Font,
+        (x, y): (i32, i32),
+        text: &str,
+        ink: Color,
+        scale: i32,
+        Lettering { is_strong, is_stressed }: Lettering,
+    ) -> i32 {
+        let after = x + font.width_of(text, scale, is_strong);
+        let area = font.ink_box(Rect::new(x, y, after - x, font.height as i32 * scale));
+        let (Some(visible), Some(set)) = (self.to_visible(area, within), &font.set) else {
+            return after;
+        };
+        let face = set.face(scale, is_strong);
+        let (over, middle, mut pen) = (halves(self.format.pack(ink)), font.height as i32 / 2, x);
+        // What a face lacks stands in the middle of its line, as tall as the font's own letters.
+        let own = font.own_height() * scale;
+        let own_top = y + (font.height as i32 * scale - own) / 2;
+        for (glyph, character, _) in glyph::glyphs(font.letters(text)) {
+            if pen > area.right() || pen > visible.right() + font.height as i32 {
+                break;
+            }
+            let width = font.advance((glyph, character), scale, is_strong);
+            let letter = face.filter(|_| glyph == Glyph::Letter).and_then(|face| Some((face, face.letter(character)?)));
+            if let Some((face, letter)) = letter {
+                for row in 0..letter.height {
+                    let line = y + letter.top + row;
+                    if !(visible.y..visible.bottom()).contains(&line) {
+                        continue;
+                    }
+                    let aside = if is_stressed { (middle - letter.top - row).div_euclid(font::LEAN) } else { 0 };
+                    let left = pen + letter.left + aside;
+                    let (from, to) = (left.max(visible.x), (left + letter.width).min(visible.right()));
+                    if from >= to {
+                        continue;
+                    }
+                    let start = line as usize * self.stride;
+                    let pixels = &mut self.pixels[start + from as usize..start + to as usize];
+                    for (pixel, weight) in pixels.iter_mut().zip(face.row(letter, row, from - left)) {
+                        if weight > 0 {
+                            *pixel = toward_halves(*pixel, over, weight);
+                        }
+                    }
+                }
+            } else {
+                let place = Rect::new(pen, own_top, width, own);
+                match glyph {
+                    Glyph::Emoji(emoji) => self.emoji_within(visible, place, &emoji),
+                    Glyph::Drawing(drawing) => self.drawing_within(visible, place, &drawing, ink, scale),
+                    Glyph::Letter => self.letter_within(visible, font, place, character, ink, scale),
+                    Glyph::Nothing => {}
+                }
+            }
+            pen += width;
+        }
+        after
+    }
+
     // Letters of `scale` screen pixels to each of the font's, every run of lit pixels a fill.
     fn text_scaled(
         &mut self,
@@ -106,8 +171,6 @@ impl Surface<'_> {
         let Some(within) = within.clip(self.bounds()) else {
             return after;
         };
-        let rows = (within.y - y).div_euclid(scale).max(0) as usize
-            ..(within.bottom() - y + scale - 1).div_euclid(scale).max(0) as usize;
         let mut pen = x;
         for (glyph, character, _) in glyph::glyphs(text.chars()) {
             if pen >= within.right() {
@@ -120,20 +183,27 @@ impl Surface<'_> {
             } else if let Glyph::Drawing(drawing) = glyph {
                 self.drawing_within(within, place, &drawing, ink, scale);
             } else if glyph == Glyph::Letter && pen + width > within.x {
-                let glyph = font.glyph(character).chunks(font.row_bytes).enumerate().skip(rows.start).take(rows.len());
-                for (row, bits) in glyph {
-                    let top = y + row as i32 * scale;
-                    for (first, run) in runs(row_bits(bits, cell)) {
-                        let square = Rect::new(pen + first as i32 * scale, top, run as i32 * scale, scale);
-                        if let Some(visible) = square.clip(within) {
-                            self.fill(visible, ink);
-                        }
-                    }
-                }
+                self.letter_within(within, font, place, character, ink, scale);
             }
             pen += width;
         }
         after
+    }
+
+    // The font's own letter, `scale` screen pixels to each of its own, every run of lit pixels a fill.
+    fn letter_within(&mut self, within: Rect, font: &Font, place: Rect, character: char, ink: Color, scale: i32) {
+        let rows = (within.y - place.y).div_euclid(scale).max(0) as usize
+            ..(within.bottom() - place.y + scale - 1).div_euclid(scale).max(0) as usize;
+        let glyph = font.glyph(character).chunks(font.row_bytes).enumerate().skip(rows.start).take(rows.len());
+        for (row, bits) in glyph {
+            let top = place.y + row as i32 * scale;
+            for (first, run) in runs(row_bits(bits, font.width as i32)) {
+                let square = Rect::new(place.x + first as i32 * scale, top, run as i32 * scale, scale);
+                if let Some(visible) = square.clip(within) {
+                    self.fill(visible, ink);
+                }
+            }
+        }
     }
 
     // A drawing grown as tall as its cells, `scale` screen pixels to each of its own.
@@ -436,5 +506,35 @@ mod tests {
             -2,
             "and writing that hangs over the edges is cut there"
         );
+    }
+
+    #[test]
+    fn letters_in_faces() {
+        const WIDTH: usize = 160;
+        let font = font::spline_12x24().in_faces(font::Writing::Body, true);
+        let drawn = |text: &str, within: Rect, lettering: Lettering| {
+            let mut memory = vec![0u32; WIDTH * 24];
+            let mut surface = Surface::new(&mut memory, WIDTH as u32, 24, WIDTH, RGBX).unwrap();
+            let after = surface.text(within, &font, (20, 0), text, WHITE, 1, lettering);
+            (after, memory)
+        };
+        let (whole, plain) = (Rect::new(0, 0, WIDTH as i32, 24), Lettering::default());
+        let (after, shouted) = drawn("NOT PAIRED", whole, plain);
+        assert_eq!(after, 20 + font.text_width("NOT PAIRED"));
+        assert_eq!(shouted, drawn("Not paired", whole, plain).1, "the interface's own words are set as a sentence");
+        assert!(shouted.iter().any(|pixel| !matches!(pixel & 0xFF, 0 | 0xFF)), "edges are soft");
+        let ink = font.ink_box(Rect::new(20, 0, after - 20, 24));
+        let is_lit = |memory: &[u32], x: usize| (0..24).any(|y| memory[y * WIDTH + x] != 0);
+        assert!((0..WIDTH).all(|x| ink.contains(x as i32, 0) || !is_lit(&shouted, x)));
+        let part = Rect::new(40, 0, 20, 24);
+        let (_, cut) = drawn("NOT PAIRED", part, plain);
+        for (at, (cut, whole)) in cut.iter().zip(&shouted).enumerate() {
+            let expected = if part.contains((at % WIDTH) as i32, 0) { *whole } else { 0 };
+            assert_eq!(*cut, expected, "cut at its area's edges");
+        }
+        let strong = Lettering { is_strong: true, is_stressed: false };
+        assert_eq!(drawn("paired", whole, strong).0, 20 + font.lettered_width("paired", strong));
+        let (after, mixed) = drawn("a\u{4E2D}", whole, plain);
+        assert!(after > 20 + 24 && is_lit(&mixed, 40), "what the face lacks is drawn beside it");
     }
 }

@@ -292,8 +292,10 @@ const KEY_ROWS: usize = 4;
 // A call's ending and a note show for a second: what is rendered of them stands half of that.
 const ENDING_FRAMES: u64 = NANOS_PER_SECOND / 2 / FRAME_NS;
 
-const SCREENS: [Shot; 110] = [
+const SCREENS: [Shot; 112] = [
     shot("home", &[]),
+    shot("werkbank", &[Open("WERKBANK")]),
+    shot("house", &[Open("HOUSE")]),
     shot("home alarm", &[]).with(Stock::Alarm(Some(Way::Wifi))),
     shot("home alarm offline", &[]).with(Stock::Alarm(None)),
     shot("home mobile", &[]).with(Stock::Mobile),
@@ -510,8 +512,8 @@ const COST_DELAY_NS: u64 = 150_000_000;
 const LEDGER: &str = "2026-10 15 6390 15360 6585 632580 3 240 352380 18000 3 2100 2 70000 1 50000 2 30000 12 40000 5 50000 4 900 1 800 1 6000 1 5000 2 400 3 3000 2 4000\n2026-09 39 16614 39936 17121 916188 0 0 916188 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 
 const PIXEL_BLOCK: usize = 8;
-const USAGE: &str = "usage: shot debug OUT.png | shot themes FOLDER | shot turned FOLDER DEGREES | shot motion FOLDER STEP_MS FRAMES | shot icons OUT.png FILE.svg... | shot strip OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot roll OUT.png pictures|videos COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot finder OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot wifi OUT.png COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot cost OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot clock OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot notes OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot news OUT.png FILE.md FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot talk OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot robot OUT.png FROM_MS SECONDS | shot gesture OUT.png NUMBER EVERY [mirrored] | shot budget FROM_MS SECONDS STIR_S | shot summary OUT.pdf FILE.md NAME [SECONDS]\n\
-                     events: up, down (wheel), press, release (button), touch:X:Y, lift, plug, unplug, low (battery), wake, pickup and tilt:DEGREES (the accelerometer's), of the pixel cam joined, reached, sent, answered, kept, refused, of the camera taken, merging, finishing, developed and art, and of the asking for the time set, notime; the times of a roll, of the photo viewfinder, of the list of networks, of the cost, of the clock's screen, of the notes, of the news and of the translator count from when it has opened; a summary with SECONDS is a note's, one without a conversation's; what is filmed from FROM_MS stands in the theme SHOT_THEME names, stage, dial, deck, terminal, companion, rail or pads, Stage where it names none, each frame shrunk by SHOT_SHRINK, 2 where it names none";
+const USAGE: &str = "usage: shot debug OUT.png | shot themes FOLDER (of the theme SHOT_THEME names alone, where it names one) | shot turned FOLDER DEGREES | shot motion FOLDER STEP_MS FRAMES | shot icons OUT.png FILE.svg... | shot strip OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot roll OUT.png pictures|videos COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot finder OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot wifi OUT.png COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot cost OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot clock OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot notes OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot news OUT.png FILE.md FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot talk OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot robot OUT.png FROM_MS SECONDS | shot gesture OUT.png NUMBER EVERY [mirrored] | shot budget FROM_MS SECONDS STIR_S | shot summary OUT.pdf FILE.md NAME [SECONDS]\n\
+                     events: up, down (wheel), press, release (button), touch:X:Y, lift, plug, unplug, low (battery), wake, pickup and tilt:DEGREES (the accelerometer's), of the pixel cam joined, reached, sent, answered, kept, refused, of the camera taken, merging, finishing, developed and art, and of the asking for the time set, notime; the times of a roll, of the photo viewfinder, of the list of networks, of the cost, of the clock's screen, of the notes, of the news and of the translator count from when it has opened; a summary with SECONDS is a note's, one without a conversation's; what is filmed from FROM_MS stands in the theme SHOT_THEME names, stage, dial, deck, terminal, companion, rail, pads or werkbank, Stage where it names none, each frame shrunk by SHOT_SHRINK, 2 where it names none";
 
 struct Canvas {
     width: usize,
@@ -1500,7 +1502,8 @@ impl Act {
 
 fn themes(folder: &str) {
     std::fs::create_dir_all(folder).unwrap_or_else(|e| panic!("{folder}: {e}"));
-    for theme in THEMES {
+    let asked = std::env::var("SHOT_THEME").ok();
+    for theme in THEMES.into_iter().filter(|theme| asked.as_deref().is_none_or(|word| word == theme.to_word())) {
         let word = theme.to_word().replace(' ', "_");
         let mut shots = Vec::new();
         // The Pokédex stands in the tree of a build with the extras alone.

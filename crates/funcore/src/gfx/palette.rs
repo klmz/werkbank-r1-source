@@ -29,7 +29,17 @@ enum Tones {
     // Its base colours weakened toward black.
     Weakened,
     // Colours of its own.
-    Own { background: Color, dim: Color, rule: Color, surface: Color, glow: Color, saved: Color, alert: Color },
+    Own {
+        background: Color,
+        dim: Color,
+        rule: Color,
+        neatline: Color,
+        raised: Color,
+        surface: Color,
+        glow: Color,
+        saved: Color,
+        alert: Color,
+    },
 }
 
 const fn palette(interface: u32, content: u32, mark: u32) -> Palette {
@@ -45,12 +55,17 @@ const WERKBANK: Palette = Palette {
         background: Color(0x0A_0E13),
         dim: Color(0xA3_AEBB),
         rule: Color(0x66_788C),
+        neatline: Color(0x27_323F),
+        raised: Color(0x10_161D),
         surface: Color(0x18_212B),
         glow: Color(0xBD_D1FF),
         saved: Color(0xF1_E1B0),
         alert: Color(0xF4_806C),
     },
 };
+
+/// Where werkbank's own colours stand among the palettes.
+pub(crate) const WERKBANK_COLOURS: usize = 20;
 
 /// Palettes in menu order, A to U.
 pub const PALETTES: [Palette; 21] = [
@@ -114,6 +129,8 @@ pub struct Roles {
     pub(crate) mark: Color,
     pub(crate) saved: Color,
     pub(crate) alert: Color,
+    neatline: Color,
+    raised: Color,
     surface: Color,
     content_surface: Color,
 }
@@ -133,12 +150,14 @@ impl Roles {
             mark: palette.mark,
             saved: SAVED_GREEN,
             alert: ALERT_RED,
+            neatline: weaken(palette.interface, FAINT),
+            raised: weaken(palette.interface, SURFACE),
             surface: weaken(palette.interface, SURFACE),
             content_surface: weaken(palette.content, CONTENT_SURFACE),
         };
         match palette.tones {
             Tones::Weakened => weakened,
-            Tones::Own { background, dim, rule, surface, glow, saved, alert } => Roles {
+            Tones::Own { background, dim, rule, neatline, raised, surface, glow, saved, alert } => Roles {
                 background,
                 text_dim: dim,
                 rule,
@@ -146,6 +165,8 @@ impl Roles {
                 content_dim: dim,
                 saved,
                 alert,
+                neatline,
+                raised,
                 surface,
                 content_surface: surface,
                 ..weakened
@@ -156,6 +177,16 @@ impl Roles {
     /// The roles of the palette at an index.
     pub const fn at(index: usize) -> Roles {
         Roles::of(&PALETTES[valid_index(index)])
+    }
+
+    // The line between lists' lines and about a plate.
+    pub(crate) const fn neatline(&self) -> Color {
+        self.neatline
+    }
+
+    // The ground of a plate.
+    pub(crate) const fn raised(&self) -> Color {
+        self.raised
     }
 
     pub(crate) const fn surface(&self) -> Color {

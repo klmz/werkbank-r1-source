@@ -89,6 +89,7 @@ pub(super) const fn theme_name(theme: Theme) -> &'static str {
         Theme::Companion => "COMPANION",
         Theme::Rail => "RAIL",
         Theme::Pads => "PADS",
+        Theme::Werkbank => "WERKBANK",
     }
 }
 
@@ -112,5 +113,6 @@ pub(super) const fn theme_summary(theme: Theme) -> &'static str {
         Theme::Companion => "THE ROBOT LEADS",
         Theme::Rail => "THE RAIL KEEPS YOUR PLACE",
         Theme::Pads => "A DISPLAY OVER NINE PADS",
+        Theme::Werkbank => "THE WORKBENCH AT NIGHT",
     }
 }

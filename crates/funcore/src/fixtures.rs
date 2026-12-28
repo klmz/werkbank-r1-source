@@ -57,8 +57,16 @@ fn text(name: &str) -> String {
 fn settings_round_trip() {
     let file = text("settings");
     let settings = Settings::parse(&file);
-    let colours =
-        [("stage", 0), ("dial", 2), ("deck", 3), ("terminal", 15), ("companion", 14), ("rail", 2), ("pads", 2)];
+    let colours = [
+        ("stage", 0),
+        ("dial", 2),
+        ("deck", 3),
+        ("terminal", 15),
+        ("companion", 14),
+        ("rail", 2),
+        ("pads", 2),
+        ("werkbank", 20),
+    ];
     assert_eq!((settings.brightness, settings.volume, settings.sounds, settings.offset), (70, 40, 30, 120));
     assert_eq!((settings.logging, settings.theme), (Logging::Debug, Theme::Terminal));
     assert_eq!(settings.colours, colours.map(|colour| colour.1));

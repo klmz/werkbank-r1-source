@@ -3,6 +3,7 @@ mod cap;
 mod card;
 mod large;
 mod row;
+mod sheet;
 mod tile;
 mod typed;
 
@@ -94,6 +95,9 @@ pub(super) enum Form {
     Pad(usize),
     // A cap of a line's height with its name and what it holds.
     Cap,
+    // A line as werkbank sets one, and home's plate with the star's square on it.
+    Sheet,
+    Plate(i32),
     // The line the dial's band holds, as large as the band.
     Band,
 }
@@ -222,6 +226,8 @@ impl Item {
             Form::Pad(number) => cap::paint_pad(kit, plate, self, number, is_reversed),
             Form::Cap => cap::paint_cap(kit, plate, self, is_reversed),
             Form::Band => band::paint_band(kit, plate, self),
+            Form::Sheet => sheet::paint_sheet(kit, plate, self, is_reversed),
+            Form::Plate(side) => sheet::paint_plate(kit, plate, self, side, is_reversed),
         }
     }
 }

@@ -3,7 +3,6 @@ use crate::domain::paper::dates::to_edition_name;
 use crate::domain::paper::rows::{self, Kind, Row};
 use crate::domain::pictures::{Photo, standing_height};
 use crate::gfx::font::Font;
-use crate::gfx::glyph;
 use crate::gfx::{Lettering, Rect, Surface};
 use crate::ui::kit::{Kit, draw_card};
 use alloc::string::String;
@@ -22,6 +21,8 @@ pub(in crate::ui) enum TalkStyle {
     Sides,
     Cards,
     Named,
+    // The owner's in a frame at the right, the robot's as a text across the room.
+    Notes,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -139,7 +140,7 @@ pub(in crate::ui) struct TalkForm<'a> {
 
 impl TalkForm<'_> {
     pub(in crate::ui) fn speaker_width(&self, kind: LineKind, speaker: &str) -> i32 {
-        self.kit.ruler.body.text_width(speaker_of(kind, speaker))
+        self.kit.ruler.prose.text_width(speaker_of(kind, speaker))
     }
 
     fn card(&self) -> (i32, i32) {
@@ -150,11 +151,12 @@ impl TalkForm<'_> {
         let ruler = self.kit.ruler;
         let room = match self.style {
             TalkStyle::Log | TalkStyle::Sides => ruler.under_bar().w,
-            TalkStyle::Cards => self.card().1 - 2 * self.card().0,
+            TalkStyle::Notes if matches!(kind, LineKind::Robot | LineKind::Aside) => ruler.under_bar().w,
+            TalkStyle::Cards | TalkStyle::Notes => self.card().1 - 2 * self.card().0,
             TalkStyle::Named => ruler.under_bar().w - self.speaker_width(kind, speaker),
         };
         let cells = |font: &Font| font.cells(room).max(1);
-        (cells(&ruler.body), cells(&ruler.heading))
+        (cells(&ruler.prose), cells(&ruler.prose_heading))
     }
 
     fn row_height(&self, row: &Row) -> i32 {
@@ -167,9 +169,9 @@ impl TalkForm<'_> {
 
     fn row_width(&self, row: &Row) -> i32 {
         let ruler = self.kit.ruler;
-        let step = if row.kind == Kind::Text { ruler.small_cell() } else { ruler.cell() };
-        let letters: usize = row.spans.iter().map(|span| glyph::cells_of(&span.text)).sum();
-        (row.indent + letters) as i32 * step
+        let font = if row.kind == Kind::Text { &ruler.prose } else { &ruler.prose_heading };
+        let written = row.spans.iter().map(|span| font.lettered_width(&span.text, span.style.lettering));
+        font.indent(row.indent) + written.sum::<i32>()
     }
 
     pub(in crate::ui) fn push(&self, lines: &mut Vec<Line>, top: &mut i32, kind: LineKind, row: Row) {
@@ -244,9 +246,9 @@ impl TalkForm<'_> {
         offset: i32,
     ) {
         let (kit, roles, style) = (&self.kit, self.kit.roles, self.style);
-        let (body, cell) = (&kit.ruler.body, kit.ruler.small_cell());
+        let (body, cell) = (&kit.ruler.prose, kit.ruler.small_cell());
         let (whole, plain) = (surface.bounds(), Lettering::default());
-        if style == TalkStyle::Cards {
+        if matches!(style, TalkStyle::Cards | TalkStyle::Notes) {
             self.paint_cards(surface, lines, room, origin - offset);
         }
         let pad = self.card().0;
@@ -273,11 +275,19 @@ impl TalkForm<'_> {
                 }
                 continue;
             }
+            if style == TalkStyle::Notes && line.kind == LineKind::Day {
+                let day = line.row.spans.first().map_or("", |span| span.text.as_str());
+                let left = room.x + (room.w - kit.ruler.label.text_width(day)) / 2;
+                surface.text(whole, &kit.ruler.label, (left, y), day, roles.text_dim, 1, plain);
+                continue;
+            }
             let row_width = self.row_width(&line.row);
             let left = match (style, line.kind) {
-                (TalkStyle::Sides | TalkStyle::Cards, LineKind::Day) => room.x + (room.w - row_width) / 2,
+                (TalkStyle::Sides | TalkStyle::Cards | TalkStyle::Notes, LineKind::Day) => {
+                    room.x + (room.w - row_width) / 2
+                }
                 (TalkStyle::Sides, LineKind::You | LineKind::Note) => room.right() - row_width,
-                (TalkStyle::Cards, LineKind::You | LineKind::Note) => room.right() - row_width - pad,
+                (TalkStyle::Cards | TalkStyle::Notes, LineKind::You | LineKind::Note) => room.right() - row_width - pad,
                 (TalkStyle::Cards, LineKind::Robot | LineKind::Aside) => room.x + pad,
                 (TalkStyle::Named, LineKind::Day) => room.x + (DAY_RULE.chars().count() as i32 + 1) * cell,
                 (TalkStyle::Named, kind) => room.x + self.speaker_width(kind, speaker),
@@ -295,7 +305,7 @@ impl TalkForm<'_> {
             if line.kind != LineKind::Meter {
                 paint_row(surface, kit, &line.row, (left, y, room.right()), |span| match line.kind {
                     LineKind::Day => roles.text_dim,
-                    LineKind::You if style == TalkStyle::Cards => roles.content,
+                    LineKind::You if matches!(style, TalkStyle::Cards | TalkStyle::Notes) => roles.content,
                     LineKind::You | LineKind::Aside | LineKind::Note | LineKind::Cursor => roles.content_dim,
                     LineKind::Robot if line.row.is_marked(span) => roles.mark,
                     LineKind::Robot | LineKind::Meter | LineKind::Picture => roles.content,
@@ -326,6 +336,9 @@ impl TalkForm<'_> {
             if y >= surface.height() {
                 break;
             }
+            if self.style == TalkStyle::Notes && kind == LineKind::Robot {
+                continue;
+            }
             let width = rows.iter().map(|line| self.row_width(&line.row)).max().unwrap_or(0) + 2 * pad;
             let x = if kind == LineKind::You { room.right() - width } else { room.x };
             let colour = if kind == LineKind::You { roles.content_surface() } else { roles.surface() };
@@ -355,20 +368,20 @@ impl TalkForm<'_> {
             match (self.style, *is_translation) {
                 (TalkStyle::Sides, true) => {
                     let text = text.trim_start();
-                    let left = room.right() - ruler.body.text_width(text);
-                    surface.text(whole, &ruler.body, (left, top), text, colour, 1, plain);
+                    let left = room.right() - ruler.prose.text_width(text);
+                    surface.text(whole, &ruler.prose, (left, top), text, colour, 1, plain);
                 }
-                (TalkStyle::Cards, true) => {
-                    let width = ruler.body.text_width(text.trim_end());
+                (TalkStyle::Cards | TalkStyle::Notes, true) => {
+                    let width = ruler.prose.text_width(text.trim_end());
                     surface.fill(Rect::new(room.x, top, width + cell, line), roles.content_surface());
-                    surface.text(whole, &ruler.body, (room.x, top), text, colour, 1, plain);
+                    surface.text(whole, &ruler.prose, (room.x, top), text, colour, 1, plain);
                 }
                 (TalkStyle::Named, true) if is_opening => {
-                    surface.text(whole, &ruler.body, (room.x, top), TRANSLATION_MARK, roles.text_dim, 1, plain);
-                    surface.text(whole, &ruler.body, (room.x, top), text, colour, 1, plain);
+                    surface.text(whole, &ruler.prose, (room.x, top), TRANSLATION_MARK, roles.text_dim, 1, plain);
+                    surface.text(whole, &ruler.prose, (room.x, top), text, colour, 1, plain);
                 }
                 _ => {
-                    surface.text(whole, &ruler.body, (room.x, top), text, colour, 1, plain);
+                    surface.text(whole, &ruler.prose, (room.x, top), text, colour, 1, plain);
                 }
             }
         }

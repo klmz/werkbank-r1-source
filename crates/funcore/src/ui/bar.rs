@@ -16,6 +16,8 @@ pub(super) enum BarText {
     Plain,
     Trail,
     Speech,
+    // The word small, over the name.
+    Titled,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -147,6 +149,15 @@ impl Bar<'_> {
         let (ruler, roles, room) = (kit.ruler, kit.roles, self.room);
         let (left, top) = (ruler.under_bar().x, ruler.bar_top());
         let at = (left, top + ruler.large());
+        if style == BarText::Titled {
+            let foot = ruler.bar() - ruler.gap;
+            let label_top = (foot - ruler.small() - ruler.title.height as i32) / 2;
+            let line = WordLine { font: &ruler.label, at: (left, label_top), room, colour: roles.text_dim };
+            word.draw(pen, kit, &[line], self.text, place);
+            pen.text(None, &ruler.title, (left, label_top + ruler.small()), self.name, roles.text, 1);
+            pen.fill(Rect::new(0, foot, ruler.width, RULE), roles.neatline());
+            return;
+        }
         pen.text(None, &ruler.heading, (left, top), self.name, roles.text, 1);
         match (style, self.typing) {
             (BarText::Trail, _) => {
@@ -154,7 +165,7 @@ impl Bar<'_> {
                 draw_rule(pen, kit, ruler.bar() - RULE);
             }
             (BarText::Speech, Some(typing)) => draw_field(kit, pen, &ruler.body, at, typing, room, roles.content),
-            (BarText::Speech, None) | (BarText::Plain, _) => {
+            (BarText::Speech, None) | (BarText::Plain | BarText::Titled, _) => {
                 let colour = if style == BarText::Speech { roles.content } else { roles.text_dim };
                 word.draw(pen, kit, &[WordLine { font: &ruler.body, at, room, colour }], self.text, place);
             }

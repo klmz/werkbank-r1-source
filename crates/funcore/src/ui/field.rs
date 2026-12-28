@@ -76,16 +76,29 @@ pub(super) fn draw_sentence(kit: &Kit<'_>, pen: &mut Pen<'_, '_>, text: &str, (x
 enum TextSize {
     Large,
     Small,
+    Title,
+    Label,
     Scaled(i32),
 }
 
 impl TextSize {
     fn from_font(font: &Font, ruler: &Ruler) -> TextSize {
-        if font.id == ruler.heading.id { TextSize::Large } else { TextSize::Small }
+        let sizes = [
+            (&ruler.heading, TextSize::Large),
+            (&ruler.body, TextSize::Small),
+            (&ruler.title, TextSize::Title),
+            (&ruler.label, TextSize::Label),
+        ];
+        sizes.into_iter().find(|(own, _)| own.id == font.id).map_or(TextSize::Small, |(_, size)| size)
     }
 
     fn font(self, ruler: &Ruler) -> &Font {
-        if self == TextSize::Small { &ruler.body } else { &ruler.heading }
+        match self {
+            TextSize::Small => &ruler.body,
+            TextSize::Title => &ruler.title,
+            TextSize::Label => &ruler.label,
+            TextSize::Large | TextSize::Scaled(_) => &ruler.heading,
+        }
     }
 
     const fn scale(self) -> i32 {
@@ -182,7 +195,7 @@ fn write_field<T: Target>(
     colour: Color,
     tick: impl FnOnce(&mut T, Rect),
 ) -> i32 {
-    if font.text_width(text) * scale <= room {
+    if font.width_at(text, scale) <= room {
         return target.write(within, font, (x, y), text, colour, scale);
     }
     let room = Rect::new(x, y, room.max(0), font.height as i32 * scale);
@@ -266,7 +279,7 @@ fn draw_ticking(
         return;
     };
     let (font, scale) = (size.font(kit.ruler), size.scale());
-    let offset = kit.ticking.offset(font.text_width(text) * scale, room.w);
+    let offset = kit.ticking.offset(font.width_at(text, scale), room.w);
     target.write(Some(visible), font, (room.x - offset, room.y), text, colour, scale);
 }
 

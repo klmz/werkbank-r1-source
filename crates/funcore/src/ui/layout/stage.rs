@@ -11,7 +11,7 @@ use crate::ui::keys::KeysStyle;
 use crate::ui::kit::IconPlace;
 use crate::ui::list::{Forms, ListForm, ListStyle, Page, Primary};
 use crate::ui::picture::{RollForm, RollStyle};
-use crate::ui::ruler::Ruler;
+use crate::ui::ruler::{Fonts, Ruler};
 use crate::ui::textroom::RoomStyle;
 use crate::ui::textroom::talk::TalkStyle;
 
@@ -30,7 +30,7 @@ pub(super) const LOOK: Look = Look {
         forms: Forms { figure: ROW, action: ROW, entry: ROW, plain: ROW },
     },
     bar: BarStyle { text: BarText::Plain, has_figure: true, has_selection: false, has_pager: false },
-    is_one_size: false,
+    fonts: Fonts::Cells,
     has_status: false,
     room: RoomStyle { talk: TalkStyle::Log, is_at_foot: false, has_disc: false, has_head: false },
     keys: KeysStyle { is_carded: false },
@@ -41,6 +41,7 @@ pub(super) const LOOK: Look = Look {
     home: HomeStyle { is_suggested: false, has_stages: true, words: HomeWords::Nothing, seat: HomeSeat::Flight },
     has_rail: false,
     has_display: false,
+    has_star: false,
 };
 
 pub(super) struct StageLayout;

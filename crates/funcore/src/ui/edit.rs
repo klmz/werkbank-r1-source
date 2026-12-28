@@ -126,7 +126,7 @@ pub(super) fn draw_band(
     pen.fill(Rect::new(0, top, ruler.width, (ruler.height - top).max(0)), roles.background);
     let lines = (draft.h / line.max(1)).max(1) as usize;
     let first = (keys.caret().0 + 1).saturating_sub(lines);
-    let font = (&ruler.body, ruler.small_cell(), line);
+    let font = (&ruler.typed, ruler.small_cell(), line);
     draw_typed_lines(pen, kit, keys, font, (draft.x, draft.y, first), caret, None);
     draw_keys(pen, kit, keys, caps);
     pen.shift(-band);
@@ -168,9 +168,9 @@ pub(super) fn draw_secret(
     }
     if is_shown {
         let start = text.char_indices().nth(skip_count).map_or(text.len(), |entry| entry.0);
-        pen.text(None, &ruler.heading, (left, line.y), &text[start..], colour, 1);
+        pen.text(None, &ruler.typed_heading, (left, line.y), &text[start..], colour, 1);
     } else {
         let dots = (count - skip_count).min(DOTS.len() / DOT.len_utf8());
-        pen.text(None, &ruler.heading, (left, line.y), &DOTS[..dots * DOT.len_utf8()], colour, 1);
+        pen.text(None, &ruler.typed_heading, (left, line.y), &DOTS[..dots * DOT.len_utf8()], colour, 1);
     }
 }

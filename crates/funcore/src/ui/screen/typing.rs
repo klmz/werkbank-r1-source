@@ -82,9 +82,9 @@ impl Ui {
             }
             KeyboardId::Passphrase => MAX_LENGTH,
             KeyboardId::Chat | KeyboardId::Pokedex | KeyboardId::Signal | KeyboardId::Web | KeyboardId::Desk => {
-                self.ruler.text_cells().0.0
+                self.ruler.typed_cells().0
             }
-            KeyboardId::Spelling | KeyboardId::CallSearch | KeyboardId::House => self.ruler.text_cells().0.1,
+            KeyboardId::Spelling | KeyboardId::CallSearch | KeyboardId::House => self.ruler.typed_cells().1,
         }
     }
 

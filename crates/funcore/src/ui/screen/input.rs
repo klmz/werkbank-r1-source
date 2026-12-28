@@ -1,5 +1,6 @@
 use super::Screen;
 use super::action::Action;
+use super::drag::Drag;
 use super::typing::KeyboardId;
 use super::voice::RequestList;
 use crate::domain::gallery::{Kind, Stamp};
@@ -30,6 +31,7 @@ pub(crate) struct Touch {
     pub(in crate::ui) start: (i32, i32),
     pub(in crate::ui) at: (i32, i32),
     pub(in crate::ui) start_ns: u64,
+    pub(super) drag: Option<Drag>,
 }
 
 impl Touch {
@@ -37,7 +39,21 @@ impl Touch {
         let top_start = if y < height / SWIPE_EDGE_DIVISOR { Some(y) } else { None };
         let left_start = if x < width / SWIPE_EDGE_DIVISOR { Some(x) } else { None };
         let foot_start = if y >= height - height / SWIPE_EDGE_DIVISOR { Some(y) } else { None };
-        Touch { top_start, left_start, foot_start, is_spent: false, start: (x, y), at: (x, y), start_ns: now_ns }
+        Touch {
+            top_start,
+            left_start,
+            foot_start,
+            is_spent: false,
+            start: (x, y),
+            at: (x, y),
+            start_ns: now_ns,
+            drag: None,
+        }
+    }
+
+    // A finger that came down at the top's or the foot's edge, or that a swipe took, moves nothing.
+    pub(super) const fn may_drag(&self) -> bool {
+        !self.is_spent && self.top_start.is_none() && self.foot_start.is_none()
     }
 
     pub(in crate::ui) fn is_swiped(&self, size: (i32, i32)) -> bool {
@@ -137,18 +153,19 @@ impl Ui {
         }
     }
 
-    fn touch_at(&mut self, x: i32, y: i32, now_ns: u64) -> bool {
+    // True where the finger changed the screen, and what it asks of the device.
+    fn touch_at(&mut self, (x, y): (i32, i32), screen: Option<Screen>, now_ns: u64) -> (bool, Option<Action>) {
         let size = (self.ruler.width, self.ruler.height);
         let start_y = self.track_touch((x, y), now_ns).start.1;
         if let Some(id) = self.on_keys(start_y) {
             self.keyboard_mut(id).touch(x, y, now_ns);
-            return true;
+            return (true, None);
         }
         let Some(touch) = self.touch.as_mut().filter(|touch| !touch.is_spent) else {
-            return false;
+            return (false, None);
         };
         let Some(swipe) = touch.swipe(size).filter(|swipe| *swipe != Swipe::Sleep) else {
-            return false;
+            return self.drag(screen, now_ns);
         };
         touch.is_spent = true;
         let is_dropped = swipe == Swipe::Back && self.drop_draft();
@@ -165,24 +182,29 @@ impl Ui {
             Swipe::Back if self.is_reviewing() => self.finder.review = None,
             Swipe::Back => self.go_back(now_ns),
         }
-        true
+        (true, None)
+    }
+
+    // How far a text scrolls at the most, and the way its place goes as its content moves down.
+    pub(super) fn scroll_extent(&self, room: TextRoomId) -> (i32, i32) {
+        match room {
+            TextRoomId::Chat => (self.chat_max_scroll(), 1),
+            TextRoomId::Conversation => (self.conversation_max_scroll(), 1),
+            TextRoomId::Talk => (self.talk_excess(), 1),
+            TextRoomId::Reader => (self.read_max_scroll(), -1),
+            TextRoomId::Page(paged) => (self.paged_max_scroll(paged), -1),
+        }
     }
 
     fn wheel_text(&mut self, detents: i32) {
         let Some(room) = self.shown_room() else {
             return;
         };
-        let line_step = self.read_step();
+        let step = if room == TextRoomId::Talk { STEP_LINES } else { self.read_step() };
         let swing = detents.signum() as f32 * SCROLLING.launch_speed(self.ruler.gap as f32);
-        let (max_scroll, step, way) = match room {
-            TextRoomId::Chat => (self.chat_max_scroll(), line_step, detents.signum()),
-            TextRoomId::Conversation => (self.conversation_max_scroll(), line_step, detents.signum()),
-            TextRoomId::Talk => (self.talk_excess(), STEP_LINES, detents.signum()),
-            TextRoomId::Reader => (self.read_max_scroll(), line_step, -detents.signum()),
-            TextRoomId::Page(paged) => (self.paged_max_scroll(paged), line_step, -detents.signum()),
-        };
+        let (max_scroll, way) = self.scroll_extent(room);
         let (at, scroll) = self.scroll_parts(room);
-        let target = (*at + way * step).clamp(0, max_scroll);
+        let target = (*at + way * detents.signum() * step).clamp(0, max_scroll);
         if target == *at {
             scroll.speed -= swing;
         }
@@ -220,15 +242,20 @@ impl Ui {
             self.enter_rail_screen();
             return self.robot_beckon().and_then(|beckon| self.act_on_robot(beckon, now_ns));
         }
+        self.end_drag(&touch, screen, now_ns);
         match screen {
             _ if self.is_on_battery(span) => return Some(Action::Charge),
-            Some(Screen::Grid(kind)) => self.tap(kind, &touch, armed, now_ns),
+            Some(Screen::Grid(kind)) => {
+                if !self.tap(kind, &touch, armed, now_ns) {
+                    return self.tap_line(&touch, screen, now_ns);
+                }
+            }
             Some(Screen::Roll(Kind::Photo)) => self.tap_large(&touch, armed, now_ns),
             _ if let Some(id) = self.on_keys(touch.start.1) => self.lift_keys(id, now_ns),
             Some(Screen::Keyboard) if self.is_on_eye(span) => self.networks.is_shown = !self.networks.is_shown,
             Some(Screen::Pin) if self.is_on_eye(span) => self.pin.is_shown = !self.pin.is_shown,
             Some(Screen::DeskPin) if self.is_on_eye(span) => self.desk.is_shown = !self.desk.is_shown,
-            _ => {}
+            _ => return self.tap_line(&touch, screen, now_ns),
         }
         None
     }
@@ -250,6 +277,11 @@ impl Ui {
             return None;
         }
         self.squeeze(false, now_ns);
+        self.pick(screen, now_ns)
+    }
+
+    // Acts on what the screen stands on.
+    pub(super) fn pick(&mut self, screen: Option<Screen>, now_ns: u64) -> Option<Action> {
         if self.does_rail_lead() {
             self.enter_rail_screen();
             return None;
@@ -323,7 +355,7 @@ impl Ui {
         None
     }
 
-    fn wheel(&mut self, detents: i32, screen: Option<Screen>, now_ns: u64) -> Option<Action> {
+    pub(super) fn wheel(&mut self, detents: i32, screen: Option<Screen>, now_ns: u64) -> Option<Action> {
         match screen {
             _ if self.does_rail_turn() => self.turn_rail(detents),
             _ if self.staged_shown().is_some() => self.step_staged(detents),
@@ -409,8 +441,9 @@ impl Ui {
                 if self.touch.is_none() && !was_asleep {
                     self.robot_feels((x, y), now_ns);
                 }
-                self.does_redraw = self.touch_at(x, y, now_ns);
-                None
+                let (does_redraw, action) = self.touch_at((x, y), screen, now_ns);
+                self.does_redraw = does_redraw;
+                action
             }
             (Event::TouchUp, _) => self.lift_finger(screen, armed, now_ns),
             (Event::PttDown, Some(Screen::Chat)) => {

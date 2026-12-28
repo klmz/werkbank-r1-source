@@ -1,7 +1,10 @@
-use super::glyph;
+use super::face::{self, Case, Cased, Face};
+use super::glyph::{self, Glyph};
 use super::key::Key;
+use super::{Lettering, Rect};
 use crate::base::bytes::le32;
 use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 
 const MAGIC: [u8; 4] = [0x72, 0xB5, 0x4A, 0x86];
 const FLAG_HAS_UNICODE_TABLE: u32 = 1;
@@ -58,6 +61,40 @@ pub(crate) struct Font {
     map: BTreeMap<char, u32>,
     latin: [u32; LATIN],
     pub(crate) id: u64,
+    pub(super) set: Option<Set>,
+}
+
+// The faces a font's letters are drawn in, in place of its own: a strong letter's, those of letters grown twice as large where they have one, the room a letter takes on average, and how capitals are set.
+#[derive(Clone)]
+pub(super) struct Set {
+    pub(super) plain: Arc<Face>,
+    pub(super) strong: Option<Arc<Face>>,
+    pub(super) grown: Option<Arc<Face>>,
+    cell: i32,
+    case: Case,
+}
+
+impl Set {
+    // The face letters of that scale are drawn in; none where they are grown from the font's own.
+    pub(super) fn face(&self, scale: i32, is_strong: bool) -> Option<&Face> {
+        match (scale, is_strong) {
+            (GROWN, _) => self.grown.as_deref(),
+            (1, true) => self.strong.as_deref().or(Some(&self.plain)),
+            (1, false) => Some(&self.plain),
+            _ => None,
+        }
+    }
+}
+
+const GROWN: i32 = 2;
+
+/// The writings of hyad's theme.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Writing {
+    Title,
+    Name,
+    Body,
+    Label,
 }
 
 impl Font {
@@ -100,6 +137,7 @@ impl Font {
             map,
             latin: [0; LATIN],
             id: Key::default().bytes(data).value(),
+            set: None,
         };
         font.latin = core::array::from_fn(|code| font.index(char::from(code as u8)));
         Ok(font)
@@ -120,13 +158,88 @@ impl Font {
         characters.chars().filter_map(first).min().map_or(self.height, |row| row as u32)
     }
 
+    /// The font with its letters drawn in hyad's faces, the interface's own words set as they are written there where `is_worded`.
+    pub(crate) fn in_faces(&self, writing: Writing, is_worded: bool) -> Font {
+        let read = |data| Arc::new(Face::read(data).expect("embedded face is valid"));
+        let (plain, strong, grown, cell) = match writing {
+            Writing::Title => (face::TITLE, None, Some(face::FIGURE), 18),
+            Writing::Name => (face::NAME, None, Some(face::FIGURE), 12),
+            Writing::Body => (face::BODY, Some(face::STRONG), None, 10),
+            Writing::Label => (face::LABEL, None, None, 12),
+        };
+        let case = match writing {
+            Writing::Label => Case::Capitals,
+            _ if is_worded => Case::Sentence,
+            _ => Case::Written,
+        };
+        let plain = read(plain);
+        let id = Key::default().word(self.id).word(writing as u64).word(case as u64).value();
+        let set = Set { strong: strong.map(read), grown: grown.map(read), cell, case, plain };
+        Font { height: set.plain.height, id, set: Some(set), ..self.clone() }
+    }
+
+    // A text's characters as they are drawn.
+    pub(super) fn letters<'a>(&self, text: &'a str) -> Cased<'a> {
+        Cased::new(text, self.set.as_ref().map_or(Case::Written, |set| set.case))
+    }
+
+    // The width of what is drawn at that scale, before its scale where it is grown from the font's own letters.
+    pub(super) fn advance(&self, (glyph, character): (Glyph, char), scale: i32, is_strong: bool) -> i32 {
+        let face = self.set.as_ref().and_then(|set| set.face(scale, is_strong)).filter(|_| glyph == Glyph::Letter);
+        let cells = glyph.cells() as i32 * self.width as i32 * scale;
+        face.and_then(|face| face.letter(character)).map_or(cells, |letter| letter.advance)
+    }
+
     pub(crate) fn text_width(&self, text: &str) -> i32 {
-        glyph::cells_of(text) as i32 * self.width as i32
+        self.width_at(text, 1)
+    }
+
+    /// The width of a text whose letters are grown that many times.
+    pub(crate) fn width_at(&self, text: &str, scale: i32) -> i32 {
+        self.width_of(text, scale, false)
+    }
+
+    // The height of a letter of the font's own.
+    pub(super) const fn own_height(&self) -> i32 {
+        (self.glyph_bytes / self.row_bytes) as i32
+    }
+
+    /// Whether its letters mix with what they stand on.
+    pub(super) const fn has_soft_edges(&self) -> bool {
+        self.set.is_some()
+    }
+
+    // What a text's letters may light: a face's reach a little past the widths they take.
+    pub(super) const fn ink_box(&self, area: Rect) -> Rect {
+        let reach = if self.set.is_some() { self.height as i32 / 4 } else { 0 };
+        Rect::new(area.x - reach, area.y, area.w + 2 * reach, area.h)
+    }
+
+    /// How far in a line stands by that many cells: as far as the mark and the space before it take.
+    pub(crate) fn indent(&self, cells: usize) -> i32 {
+        let cell = self.set.as_ref().map_or(self.width as i32, |set| set.cell * 3 / 5);
+        cells as i32 * cell
+    }
+
+    /// The width of a text in a lettering.
+    pub(crate) fn lettered_width(&self, text: &str, lettering: Lettering) -> i32 {
+        self.width_of(text, 1, lettering.is_strong)
+    }
+
+    pub(super) fn width_of(&self, text: &str, scale: i32, is_strong: bool) -> i32 {
+        if self.set.is_none() {
+            return glyph::cells_of(text) as i32 * self.width as i32 * scale;
+        }
+        glyph::glyphs(self.letters(text))
+            .map(|(glyph, letter, _)| self.advance((glyph, letter), scale, is_strong))
+            .sum()
     }
 
     // The cells a room of that many pixels holds.
     pub(crate) fn cells(&self, room: i32) -> usize {
-        (room / (self.width as i32).max(1)).max(0) as usize
+        // A line in a face keeps a letter's room, as its letters may be wider than most.
+        let (cell, spare) = self.set.as_ref().map_or((self.width as i32, 0), |set| (set.cell, set.cell));
+        ((room - spare) / cell.max(1)).max(0) as usize
     }
 
     pub(crate) fn has(&self, character: char) -> bool {

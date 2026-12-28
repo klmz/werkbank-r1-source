@@ -290,8 +290,8 @@ fn paint_row(
             surface.fill(Rect::new(left, y + (line / 2 - height) / 2, right - left, height), kit.roles.mark);
         }
         Kind::Heading(_) | Kind::Text => {
-            let font = if row.kind == Kind::Text { &ruler.body } else { &ruler.heading };
-            let mut x = left + row.indent as i32 * font.width as i32;
+            let font = if row.kind == Kind::Text { &ruler.prose } else { &ruler.prose_heading };
+            let mut x = left + font.indent(row.indent);
             for span in &row.spans {
                 x = surface.text(surface.bounds(), font, (x, y), &span.text, colour(span), 1, span.style.lettering);
             }

@@ -128,3 +128,11 @@ The R1 thinks with Claude and listens, speaks, interprets and draws with Gemini.
 3. On the R1: **SCAN QR CODE**. It asks the service whether the key works, which costs nothing, and keeps it.
 
 Without Claude's key the robot, summaries and news don't work; without Gemini's there is no speech, no translator and no pictures. The rest does.
+
+## The werkbank look
+
+**SETTINGS**, **THEMES**, **WERKBANK**. Tap a line to open it, draw a finger up for the next page; the wheel and the button work as before.
+
+## Home Assistant
+
+In Home Assistant: *Settings → Devices & services → Miniem → Configure*. It makes a token and shows it with the address as one QR code. On the R1: **HOUSE**, **SCAN QR CODE**. Don't share a picture of that code: whoever has it is in your Home Assistant as you.

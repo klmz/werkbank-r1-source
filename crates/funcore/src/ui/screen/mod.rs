@@ -10,6 +10,7 @@ pub(super) mod console;
 pub(super) mod cost;
 pub(super) mod debug;
 pub(super) mod desk;
+mod drag;
 pub(super) mod finder;
 mod home;
 pub(super) mod house;

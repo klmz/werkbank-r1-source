@@ -181,7 +181,11 @@ impl Default for Settings {
             offset: DEFAULT_OFFSET,
             logging: Logging::On,
             theme: Theme::STANDARD,
-            colours: [palette::STANDARD; THEMES.len()],
+            colours: THEMES.map(
+                |theme| {
+                    if theme == Theme::Werkbank { palette::WERKBANK_COLOURS } else { palette::STANDARD }
+                },
+            ),
             signal_wake: DEFAULT_SIGNAL_WAKE,
             is_signal_aloud: true,
             auto_replies: DEFAULT_AUTO_REPLIES,
@@ -820,7 +824,7 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     // The lines of the settings the file of an earlier firmware lacks, as a new device has them.
-    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\n";
+    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\ncolours werkbank U\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\n";
 
     fn nearest_brightness(percent: u32) -> u8 {
         backlight::SCALE.nearest(percent)
@@ -841,7 +845,7 @@ pub(crate) mod tests {
                 offset: -210,
                 logging: Logging::Off,
                 theme: Theme::Stage,
-                colours: [0, 1, 2, 3, 4, 5, 6],
+                colours: [0, 1, 2, 3, 4, 5, 6, 7],
                 signal_wake: 0,
                 is_signal_aloud: false,
                 auto_replies: 5,
@@ -884,11 +888,11 @@ pub(crate) mod tests {
         let themed = Settings { theme: Theme::Dial, ..Settings::default() }.with_palette(5);
         assert_eq!(
             (themed.palette(), themed.colours, Settings { theme: Theme::Deck, ..themed }.palette()),
-            (5, [2, 5, 2, 2, 2, 2, 2], 2)
+            (5, [2, 5, 2, 2, 2, 2, 2, 20], 2)
         );
         assert_eq!(
             Settings::parse("theme companion deck\ncolours companion deck F\ncolours companion D\n"),
-            Settings { colours: [2, 2, 2, 2, 3, 2, 2], ..Settings::default() }
+            Settings { colours: [2, 2, 2, 2, 3, 2, 2, 20], ..Settings::default() }
         );
     }
 
@@ -920,7 +924,7 @@ pub(crate) mod tests {
                 offset: 120,
                 logging: Logging::Off,
                 theme: Theme::Dial,
-                colours: [2, 5, 2, 2, 2, 2, 2],
+                colours: [2, 5, 2, 2, 2, 2, 2, 20],
                 ..Settings::default()
             }
         );
@@ -929,7 +933,7 @@ pub(crate) mod tests {
                 "colours stage T\ncolours stage V\ncolours stage c\ncolours stage\ncolours stage AB\ncolours nothing C\n"
             )
             .colours,
-            [19, 2, 2, 2, 2, 2, 2]
+            [19, 2, 2, 2, 2, 2, 2, 20]
         );
         assert_eq!(
             (Settings::parse("theme C\n").theme, Settings::parse("theme terminal\ntheme cube\n").theme),
@@ -1053,7 +1057,7 @@ pub(crate) mod tests {
             switched.merge_stored(Settings { is_signal_aloud: true, logging: Logging::On, ..stored }),
             Settings { logging: Logging::Debug, ..stored }
         );
-        assert_eq!(default.with_palette(0).merge_stored(stored).colours, [7, 0, 7, 7, 7, 7, 7]);
+        assert_eq!(default.with_palette(0).merge_stored(stored).colours, [7, 0, 7, 7, 7, 7, 7, 7]);
         let cheap = Thinking::new(Model::Opus, Effort::Low);
         let kept = Settings { terms: Terms { models: [cheap; Task::ALL.len()], limit: Some(5) }, ..stored };
         let session = default

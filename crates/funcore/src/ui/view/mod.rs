@@ -174,7 +174,7 @@ impl Ui {
 
     pub(in crate::ui) fn cut_title<'a>(&self, name: &'a str) -> &'a str {
         let (share, of) = TITLE_SHARE;
-        cut(name, self.ruler.heading.cells(self.ruler.pane_width() * share / of))
+        cut(name, self.ruler.title.cells(self.ruler.pane_width() * share / of))
     }
 
     fn beside_robot_width(&self) -> i32 {
@@ -189,7 +189,7 @@ impl Ui {
         match style.text {
             BarText::Trail => self.write_trail(text),
             BarText::Speech => self.write_speech(words, text),
-            BarText::Plain => {
+            BarText::Plain | BarText::Titled => {
                 let figure = words.figure.filter(|_| style.has_figure);
                 let selection = words.selection.filter(|_| style.has_selection);
                 let place = words.place.filter(|_| selection.is_none());
@@ -264,7 +264,7 @@ impl Ui {
         let (ruler, keyboard, kit) = (&self.ruler, self.keyboard(keys), self.kit());
         pen.fill(pen.bounds(), self.roles.background);
         let (font, at) =
-            ((&ruler.heading, ruler.cell(), ruler.large()), (ruler.under_bar().x, ruler.bar() + ruler.gap, 0));
+            ((&ruler.typed_heading, ruler.cell(), ruler.large()), (ruler.under_bar().x, ruler.bar() + ruler.gap, 0));
         draw_typed_lines(pen, &kit, keyboard, font, at, self.caret_mark(), secret);
         if let Some(is_shown) = secret {
             draw_eye(pen, &kit, is_shown);

@@ -285,10 +285,13 @@ impl Ui {
         core::mem::take(&mut self.rolls.errands)
     }
 
-    pub(super) fn tap(&mut self, kind: Kind, touch: &Touch, armed: Option<(usize, Stamp)>, now_ns: u64) {
+    // True where the finger was on a stamped icon.
+    pub(super) fn tap(&mut self, kind: Kind, touch: &Touch, armed: Option<(usize, Stamp)>, now_ns: u64) -> bool {
         if let Some((touched, stamp)) = self.stamp_tapped(kind, touch) {
             self.touch_stamp(kind, touched, stamp, armed, now_ns);
+            return true;
         }
+        false
     }
 
     fn rest_photo_area(&self) -> Option<Rect> {

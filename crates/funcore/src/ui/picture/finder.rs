@@ -55,7 +55,7 @@ pub(in crate::ui) fn draw_run_time(
 ) {
     let (ruler, roles, inset) = (kit.ruler, kit.roles, kit.ruler.gap);
     let (cell, line) = (ruler.cell(), ruler.large());
-    let width = 3 * inset + cell + time.chars().count() as i32 * cell;
+    let width = 3 * inset + cell + ruler.heading.text_width(time);
     let key = Key::default().bytes(time.as_bytes()).word(ruler.heading.id).number(inset);
     let key = key.colour(roles.background).colour(roles.alert).colour(roles.text);
     draw_plate(pen, (Canvas::RunTime, within), (inset, inset), (width, line), (key, quarters), |plate| {

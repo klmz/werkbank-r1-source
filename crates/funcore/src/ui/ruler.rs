@@ -1,6 +1,6 @@
 use crate::base::math::{round, sqrt};
 use crate::gfx::Rect;
-use crate::gfx::font::{self, Font};
+use crate::gfx::font::{self, Font, Writing};
 use crate::gfx::measures::{self, PHI, PHI2, PHI3};
 
 pub(super) const LIVE_SHARE: f32 = 5.0 / 6.0;
@@ -12,10 +12,30 @@ pub(super) fn diagonal(width: f32, height: f32) -> f32 {
     sqrt(width * width + height * height)
 }
 
+/// What a theme writes in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Fonts {
+    // Spline Sans Mono, large and small.
+    Cells,
+    // The small one alone.
+    OneSize,
+    // hyad's faces.
+    Faces,
+}
+
 pub(super) struct Ruler {
     pub(super) heading: Font,
     pub(super) body: Font,
-    spare_font: Font,
+    // The two as they write what is not the interface's own: a text, what a key types.
+    pub(super) prose_heading: Font,
+    pub(super) prose: Font,
+    // The two in cells, for what is typed.
+    pub(super) typed_heading: Font,
+    pub(super) typed: Font,
+    // The large writing of a screen's name, and the small one over it.
+    pub(super) title: Font,
+    pub(super) label: Font,
+    fonts: Fonts,
     pub(super) width: i32,
     pub(super) height: i32,
     pub(super) band: f32,
@@ -29,15 +49,49 @@ impl Ruler {
     pub(super) fn new(width: i32, height: i32, robot: (f32, f32)) -> Ruler {
         let (heading, body) = (font::spline_16x32(), font::spline_12x24());
         let (band, gap) = measures::measure(&heading, &body);
-        Ruler { spare_font: body.clone(), heading, body, width, height, band, gap, robot, has_status: false, left: 0 }
+        Ruler {
+            prose_heading: heading.clone(),
+            prose: body.clone(),
+            typed_heading: heading.clone(),
+            typed: body.clone(),
+            title: heading.clone(),
+            label: body.clone(),
+            fonts: Fonts::Cells,
+            heading,
+            body,
+            width,
+            height,
+            band,
+            gap,
+            robot,
+            has_status: false,
+            left: 0,
+        }
     }
 
-    pub(super) fn set_look(&mut self, is_one_size: bool, has_status: bool, has_rail: bool) {
-        if is_one_size != (self.heading.id == self.body.id) {
-            core::mem::swap(&mut self.heading, &mut self.spare_font);
+    pub(super) fn set_look(&mut self, fonts: Fonts, has_status: bool, has_rail: bool) {
+        if self.fonts != fonts {
+            self.fonts = fonts;
+            self.take_fonts(fonts);
         }
         self.has_status = has_status;
         self.left = if has_rail { self.rail_side() + 2 * self.gap } else { 0 };
+    }
+
+    fn take_fonts(&mut self, fonts: Fonts) {
+        let (large, small) = (font::spline_16x32(), font::spline_12x24());
+        let heading = if fonts == Fonts::OneSize { small.clone() } else { large };
+        let is_faced = fonts == Fonts::Faces;
+        let set = |font: &Font, writing: Writing, is_worded: bool| {
+            if is_faced { font.in_faces(writing, is_worded) } else { font.clone() }
+        };
+        self.heading = set(&heading, Writing::Name, true);
+        self.prose_heading = set(&heading, Writing::Name, false);
+        self.body = set(&small, Writing::Body, true);
+        self.prose = set(&small, Writing::Body, false);
+        self.title = set(&heading, Writing::Title, true);
+        self.label = set(&small, Writing::Label, true);
+        (self.typed_heading, self.typed) = (heading, small);
     }
 
     pub(super) const fn status_height(&self) -> i32 {
@@ -72,6 +126,12 @@ impl Ruler {
         let room = self.under_bar().w;
         let cells = |font: &Font| font.cells(room).max(1);
         ((cells(&self.body), cells(&self.heading)), (self.small(), self.large()))
+    }
+
+    // The cells a line of what is typed holds, small and large.
+    pub(super) fn typed_cells(&self) -> (usize, usize) {
+        let room = self.under_bar().w;
+        (self.typed.cells(room).max(1), self.typed_heading.cells(room).max(1))
     }
 
     pub(super) const fn large(&self) -> i32 {
@@ -161,6 +221,15 @@ impl Ruler {
     pub(super) fn home_side(&self) -> i32 {
         let (width, height) = self.home_box();
         round(diagonal(width, height))
+    }
+
+    // The square of the robot's star on home's plate, and the plate's height.
+    pub(super) fn plate_side(&self) -> i32 {
+        round(self.home_side() as f32 / PHI)
+    }
+
+    pub(super) fn plate_height(&self) -> i32 {
+        self.plate_side() + 2 * self.gap
     }
 
     pub(super) fn square_foot(&self) -> i32 {

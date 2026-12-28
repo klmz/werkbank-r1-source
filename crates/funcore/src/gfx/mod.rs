@@ -1,6 +1,7 @@
 //! Software drawing into a 32 bit framebuffer in its native channel order.
 
 pub mod emoji;
+mod face;
 pub mod font;
 pub mod frame_stats;
 pub(crate) mod glyph;

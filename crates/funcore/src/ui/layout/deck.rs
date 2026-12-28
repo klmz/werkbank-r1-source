@@ -53,37 +53,45 @@ impl Layout for DeckLayout {
     fn place_gauge(&self, ruler: &Ruler, gauge: &Gauge<'_>, at: usize, count: usize) -> GaugePlace {
         let (room, gap, count) = (ruler.under_bar(), ruler.gap, count as i32);
         let height = (room.h - (count - 1) * gap) / count.max(1);
-        let area = Rect::new(room.x, room.y + at as i32 * (height + gap), room.w, height);
-        let (inset, value_height, x) = (ruler.card_inset(), FIGURE_SCALE * ruler.large(), area.x + ruler.card_inset());
-        let value_top = area.bottom() - inset - value_height;
-        let name_top = value_top - ruler.small();
-        let side = ruler.card_icon(name_top - area.y - inset, value_height);
-        let (block, block_gap) = ruler.card_gauge_block();
-        let left = area.right() - inset - gauge.blocks.len() as i32 * (block + block_gap) + block_gap;
-        GaugePlace {
-            card: Some(area),
-            icon: Some(IconPlace::at((x, name_top - side), side)),
-            name: Some(NamePlace { at: (x, name_top), room: area.w - 2 * inset }),
-            value: Some(ValuePlace { at: (x, value_top), scale: FIGURE_SCALE }),
-            blocks: Some(BlockRow { first: Rect::new(left, value_top, block, value_height), step: block + block_gap }),
-            ..GaugePlace::default()
-        }
+        gauge_on(ruler, gauge, Rect::new(room.x, room.y + at as i32 * (height + gap), room.w, height))
     }
 
     fn place_clock(&self, ruler: &Ruler) -> ClockPlace {
-        let (card, inset, large) = (ruler.under_bar(), ruler.card_inset(), ruler.large());
-        let scale_top = card.bottom() - inset - ruler.tick_height();
-        let time_top = scale_top - ruler.time_height(FIGURE_SCALE);
-        let (left, side) = (card.x + inset, ruler.card_icon(time_top - card.y - inset, FIGURE_SCALE * large));
-        ClockPlace {
-            card: Some(card),
-            icon: Some(IconPlace::at((left, time_top - side), side)),
-            scale_top,
-            scale_left: Some(left),
-            tick_gap: ruler.lines().0,
-            time_top,
-            time_scale: FIGURE_SCALE,
-            time_left: Some(left),
-        }
+        clock_on(ruler, ruler.under_bar())
+    }
+}
+
+// A gauge on a card: its icon over its name and its value, its blocks at the right.
+pub(super) fn gauge_on(ruler: &Ruler, gauge: &Gauge<'_>, area: Rect) -> GaugePlace {
+    let (inset, value_height, x) = (ruler.card_inset(), FIGURE_SCALE * ruler.large(), area.x + ruler.card_inset());
+    let value_top = area.bottom() - inset - value_height;
+    let name_top = value_top - ruler.small();
+    let side = ruler.card_icon(name_top - area.y - inset, value_height);
+    let (block, block_gap) = ruler.card_gauge_block();
+    let left = area.right() - inset - gauge.blocks.len() as i32 * (block + block_gap) + block_gap;
+    GaugePlace {
+        card: Some(area),
+        icon: Some(IconPlace::at((x, name_top - side), side)),
+        name: Some(NamePlace { at: (x, name_top), room: area.w - 2 * inset }),
+        value: Some(ValuePlace { at: (x, value_top), scale: FIGURE_SCALE }),
+        blocks: Some(BlockRow { first: Rect::new(left, value_top, block, value_height), step: block + block_gap }),
+        ..GaugePlace::default()
+    }
+}
+
+pub(super) fn clock_on(ruler: &Ruler, card: Rect) -> ClockPlace {
+    let (inset, large) = (ruler.card_inset(), ruler.large());
+    let scale_top = card.bottom() - inset - ruler.tick_height();
+    let time_top = scale_top - ruler.time_height(FIGURE_SCALE);
+    let (left, side) = (card.x + inset, ruler.card_icon(time_top - card.y - inset, FIGURE_SCALE * large));
+    ClockPlace {
+        card: Some(card),
+        icon: Some(IconPlace::at((left, time_top - side), side)),
+        scale_top,
+        scale_left: Some(left),
+        tick_gap: ruler.lines().0,
+        time_top,
+        time_scale: FIGURE_SCALE,
+        time_left: Some(left),
     }
 }

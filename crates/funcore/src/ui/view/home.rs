@@ -269,12 +269,17 @@ impl Ui {
                 self.seat_in_square(square.x, square.y, square.w)
             }
             HomeSeat::Bar => self.bar_seat(),
-            HomeSeat::Hero => {
+            seat @ (HomeSeat::Hero | HomeSeat::Plate) => {
                 let hero = self.tree.levels[0].menu().map_or(Rect::new(0, 0, 0, 0), |home| {
                     let rest = home.rest_area(0);
                     home.drawn_area(0).unwrap_or(Rect::new(rest.x, rest.y - ruler.height, rest.w, rest.h))
                 });
-                self.seat_in_square(hero.x + ruler.card_inset(), hero.y + ruler.card_inset(), ruler.home_side())
+                let (inset, side) = if seat == HomeSeat::Plate {
+                    (ruler.gap, ruler.plate_side())
+                } else {
+                    (ruler.card_inset(), ruler.home_side())
+                };
+                self.seat_in_square(hero.x + inset, hero.y + inset, side)
             }
             HomeSeat::Flight => {
                 let (shape_width, shape_height) = ruler.robot;

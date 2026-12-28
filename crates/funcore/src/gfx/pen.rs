@@ -400,8 +400,11 @@ impl Pen<'_, '_> {
         // Text given no area is cut at the page's edges alone, wherever the frame is shifted to.
         let within = within.map_or(self.bounds(), |within| self.to_shifted(within));
         let (scale, y) = (scale.max(1), y + self.shift);
-        let width = font.text_width(text) * scale;
-        let bounds = self.to_visible(Rect::new(x, y, width, font.height as i32 * scale), within);
+        let width = font.width_at(text, scale);
+        let bounds = self.to_visible(font.ink_box(Rect::new(x, y, width, font.height as i32 * scale)), within);
+        if font.has_soft_edges() && !self.is_drawing {
+            self.list.stamps.add(bounds);
+        }
         let key = || {
             let key = Key::default().word(TEXT).word(font.id).number(x).number(y).bytes(text.as_bytes());
             key.colour(colour).word(u64::from(scale.unsigned_abs()))

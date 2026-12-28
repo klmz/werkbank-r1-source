@@ -5,6 +5,7 @@ use crate::base::math::round;
 use crate::base::pixel::Color;
 use crate::base::time::NANOS_PER_SECOND;
 use crate::gfx::Rect;
+use crate::gfx::font::Font;
 use crate::gfx::icon::Icon;
 use crate::gfx::motion::Edge;
 use crate::gfx::palette::Roles;
@@ -221,28 +222,24 @@ impl Scale<'_> {
     fn draw_time(&self, pen: &mut Pen<'_, '_>, kit: &Kit<'_>, place: &ClockPlace, time: &str) {
         let (ruler, roles) = (kit.ruler, &kit.roles);
         let (scale, top, date) = (place.time_scale, place.time_top, self.date);
-        let (cell, small_cell) = (ruler.cell() * scale, ruler.small_cell());
         let date_top = top + ruler.large() * scale;
-        let left = place.time_left.unwrap_or(ruler.centre_left(time.len() as i32 * cell));
-        let start = place.time_left.unwrap_or(ruler.centre_left(date.len() as i32 * small_cell));
+        let left = place.time_left.unwrap_or(ruler.centre_left(ruler.heading.width_at(time, scale)));
+        let start = place.time_left.unwrap_or(ruler.centre_left(ruler.body.text_width(date)));
         let is_time_part = matches!(self.glow, Some(Glow::Hour | Glow::Minute));
         let colour = if is_time_part { roles.text_dim } else { roles.text };
         pen.text(None, &ruler.heading, (left, top), time, colour, scale);
         pen.text(None, &ruler.body, (start, date_top), date, roles.text_dim, 1);
-        let (hours, minutes) = time.split_once(':').unwrap_or((time, ""));
+        // The part that is set glows where it stands: the whole written once more, within the part's room.
+        let mut light = |font: &Font, (x, y): (i32, i32), text: &str, (at, end): (usize, usize), scale: i32| {
+            let edge = |at: usize| x + font.width_at(text.get(..at).unwrap_or(text), scale);
+            let area = Rect::new(edge(at), y, edge(end) - edge(at), font.height as i32 * scale);
+            pen.text(Some(area), font, (x, y), text, roles.glow, scale);
+        };
+        let hours = time.find(':').unwrap_or(time.len());
         match self.glow {
-            Some(Glow::Hour) => {
-                pen.text(None, &ruler.heading, (left, top), hours, roles.glow, scale);
-            }
-            Some(Glow::Minute) => {
-                let x = left + (time.len() - minutes.len()) as i32 * cell;
-                pen.text(None, &ruler.heading, (x, top), minutes, roles.glow, scale);
-            }
-            Some(Glow::Date((at, end))) => {
-                if let Some(word) = date.get(at..end) {
-                    pen.text(None, &ruler.body, (start + at as i32 * small_cell, date_top), word, roles.glow, 1);
-                }
-            }
+            Some(Glow::Hour) => light(&ruler.heading, (left, top), time, (0, hours), scale),
+            Some(Glow::Minute) => light(&ruler.heading, (left, top), time, (hours + 1, time.len()), scale),
+            Some(Glow::Date(part)) => light(&ruler.body, (start, date_top), date, part, 1),
             None => {}
         }
     }

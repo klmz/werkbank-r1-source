@@ -299,7 +299,7 @@ impl Ui {
     }
 
     pub(in crate::ui) fn is_hero(&self, list: List, index: usize) -> bool {
-        self.look().home.seat == HomeSeat::Hero && list == List::Menu(0) && index == HOME
+        matches!(self.look().home.seat, HomeSeat::Hero | HomeSeat::Plate) && list == List::Menu(0) && index == HOME
     }
 
     // True for home's first line where the robot stands apart: the robot is its drawing, so it has no picture and no mark of its own.
@@ -311,6 +311,9 @@ impl Ui {
         let style = self.look().list;
         match list {
             _ if self.is_padded(list) => Form::Pad(index + usize::from(!self.is_robot_place(list, HOME))),
+            _ if self.is_hero(list, index) && self.look().home.seat == HomeSeat::Plate => {
+                Form::Plate(self.ruler.plate_side())
+            }
             _ if self.is_hero(list, index) => Form::Hero(self.ruler.home_side()),
             List::Menu(level) if self.rail_wheel(level).is_some() => Form::Icon,
             List::Menu(_) if style.page == Page::Board => Form::MenuTile,
@@ -442,9 +445,14 @@ impl Ui {
         list == List::Colours && self.look().list.is_carded
     }
 
-    // True for a list whose chosen line shows as its second picture: a typed list's reversed, but for the palettes, which keep each its own colours, and every list of caps lit.
+    fn is_lit(&self) -> bool {
+        let list = self.look().list;
+        list.form == ListForm::Caps || list.forms.plain == Form::Sheet
+    }
+
+    // True for a list whose chosen line shows as its second picture: a typed list's reversed, but for the palettes, which keep each its own colours, and every list of caps or of werkbank's lines lit.
     pub(super) fn is_reversed(&self, list: List) -> bool {
-        self.does_cut() && list != List::Colours || self.look().list.form == ListForm::Caps
+        self.does_cut() && list != List::Colours || self.is_lit()
     }
 
     pub(in crate::ui) fn is_dial(&self, list: List) -> bool {
@@ -696,7 +704,7 @@ impl Ui {
         };
         let mark = match style.form {
             _ if self.is_robot_place(list, self.grid_of(list).selection) => Mark::Nothing,
-            ListForm::Caps => Mark::Lit,
+            _ if self.is_lit() => Mark::Lit,
             _ if self.is_reversed(list) => {
                 Mark::Reversed { caret: self.does_caret_show().then_some(self.caret.is_lit) }
             }
@@ -707,7 +715,9 @@ impl Ui {
             _ => Mark::Frame(bold),
         };
         RowsStyle {
-            has_rules: style.has_rules && list != List::Menu(0) && !self.has_cards(list),
+            has_rules: style.has_rules
+                && (list != List::Menu(0) || self.look().home.seat == HomeSeat::Plate)
+                && !self.has_cards(list),
             has_arrow: style.has_arrow,
             mark,
             table: self.table(),

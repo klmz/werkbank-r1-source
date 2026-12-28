@@ -5,6 +5,7 @@ mod pads;
 mod rail;
 mod stage;
 mod terminal;
+mod werkbank;
 
 use super::bar::BarStyle;
 use super::corner::CornerStyle;
@@ -14,7 +15,7 @@ use super::grid::Grid;
 use super::keys::KeysStyle;
 use super::list::ListStyle;
 use super::picture::RollStyle;
-use super::ruler::Ruler;
+use super::ruler::{Fonts, Ruler};
 use super::textroom::RoomStyle;
 use crate::gfx::key::Ids;
 use crate::gfx::theme::Theme;
@@ -43,6 +44,8 @@ pub(super) enum HomeSeat {
     Display,
     Bar,
     Hero,
+    // On home's plate, over its lines.
+    Plate,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,7 +60,7 @@ pub(super) struct HomeStyle {
 pub(super) struct Look {
     pub(super) list: ListStyle,
     pub(super) bar: BarStyle,
-    pub(super) is_one_size: bool,
+    pub(super) fonts: Fonts,
     pub(super) has_status: bool,
     pub(super) room: RoomStyle,
     pub(super) keys: KeysStyle,
@@ -68,6 +71,8 @@ pub(super) struct Look {
     pub(super) home: HomeStyle,
     pub(super) has_rail: bool,
     pub(super) has_display: bool,
+    // Whether the robot shows as a star.
+    pub(super) has_star: bool,
 }
 
 pub(super) trait Layout: Sync {
@@ -91,5 +96,6 @@ pub(super) fn layout_of(theme: Theme) -> &'static dyn Layout {
         Theme::Companion => &companion::CompanionLayout,
         Theme::Rail => &rail::RailLayout,
         Theme::Pads => &pads::PadsLayout,
+        Theme::Werkbank => &werkbank::WerkbankLayout,
     }
 }

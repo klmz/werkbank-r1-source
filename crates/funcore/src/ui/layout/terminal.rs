@@ -10,7 +10,7 @@ use crate::ui::grid::Grid;
 use crate::ui::item::Form;
 use crate::ui::list::{Forms, ListForm, ListStyle, Page, Primary};
 use crate::ui::picture::{RollForm, RollStyle};
-use crate::ui::ruler::Ruler;
+use crate::ui::ruler::{Fonts, Ruler};
 use crate::ui::textroom::RoomStyle;
 use crate::ui::textroom::talk::TalkStyle;
 
@@ -43,7 +43,7 @@ impl Layout for TerminalLayout {
                 ..STAGE.list
             },
             bar: BarStyle { text: BarText::Trail, has_figure: false, has_selection: false, has_pager: true },
-            is_one_size: true,
+            fonts: Fonts::OneSize,
             has_status: true,
             room: RoomStyle { talk: TalkStyle::Named, is_at_foot: true, ..STAGE.room },
             caret: CaretStyle::Block,

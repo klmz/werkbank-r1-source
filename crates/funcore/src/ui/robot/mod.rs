@@ -1,6 +1,7 @@
 mod gestures;
 mod look;
 mod parts;
+mod star;
 
 use look::Look;
 
@@ -266,6 +267,8 @@ pub struct Robot {
     activity: Activity,
     is_opening: bool,
     pub(super) is_hushed: bool,
+    // Whether it shows as a star, its gestures as the star's light.
+    pub(super) is_star: bool,
     notice: Option<((f32, f32), u64)>,
     z_rise: f32,
     is_beckoning: bool,
@@ -303,6 +306,7 @@ impl Robot {
             activity: Activity::Idle,
             is_opening: false,
             is_hushed: false,
+            is_star: false,
             notice: None,
             z_rise: Z_RISE,
             is_beckoning: false,
@@ -728,6 +732,9 @@ impl Robot {
     }
 
     pub(super) fn draw(&self, pen: &mut Pen<'_, '_>, roles: &Roles, seat: &Seat) {
+        if self.is_star {
+            return self.star().draw(pen, roles, seat);
+        }
         if self.glow <= 0.0 {
             return pen.cover(roles.robot, roles.background, |mask| self.trace(mask, seat, |_| true));
         }
