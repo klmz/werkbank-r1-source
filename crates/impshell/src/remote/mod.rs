@@ -1,3 +1,7 @@
+mod talk;
+
+pub use talk::Talk as Speech;
+
 use crate::log;
 use crate::net::websocket::{Incoming, Socket};
 use crate::storage::Data;

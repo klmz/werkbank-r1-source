@@ -134,7 +134,7 @@ impl Ui {
 
     pub(super) fn column_page(&self, column: Column) -> Page {
         match column {
-            Column::Home => self.home_page(&self.remote.panel.main_rooms()),
+            Column::Home => self.home_page(&self.remote.panel.main_rooms(), 0),
             Column::Proposals => self.proposals_page(),
             Column::Chats => self.chats_page(),
             Column::Computer => self.computer_page(0),
@@ -171,7 +171,7 @@ impl Ui {
     pub(super) fn page_below(&self, flows: &mut Flows, now_ns: u64) -> Page {
         match self.front.below {
             Some(Screen::DeskPage) => self.desk_words_page(flows, now_ns),
-            Some(Screen::Remote) => self.home_page(&self.remote.panel.rooms()),
+            Some(Screen::Remote) => self.home_page(&self.remote.panel.rooms(), now_ns),
             _ => self.column_page(self.front.column),
         }
     }

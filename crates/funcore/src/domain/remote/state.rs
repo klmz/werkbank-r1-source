@@ -2,7 +2,7 @@ use super::Board;
 use super::control::Call;
 use super::entity::Change;
 use super::plan::Plan;
-use super::talk::Talk;
+use super::talk::{Answer, Talk};
 use crate::codec::http::Target;
 use crate::domain::house::{Access, Fault};
 use alloc::boxed::Box;
@@ -26,6 +26,8 @@ pub enum Order {
     Call(Call),
     // Sets a value of that entity, in place of one that waits still.
     Set(String, Call),
+    // Has Home Assistant's own assistant do what these words ask.
+    Say(String),
 }
 
 /// How the conversation with Home Assistant stands.
@@ -63,6 +65,8 @@ pub struct Report {
     pub(super) link: Option<Link>,
     // Home Assistant did not do what a press asked, or was not reached with it.
     pub(super) is_refused: bool,
+    // One for each `Order::Say`, in their order.
+    pub(super) answers: Vec<Answer>,
 }
 
 /// The state the thread and the main loop share.
@@ -81,6 +85,8 @@ pub struct State {
     // The last value of each entity being turned, and when one was sent last.
     sets: Vec<(String, Call)>,
     set_ms: Option<u64>,
+    // How much of what was said the conversation has not answered yet.
+    unanswered: usize,
     failures: usize,
     retry_ms: Option<u64>,
     link: Link,
@@ -142,7 +148,7 @@ impl State {
                 chosen = Some(path.clone());
                 false
             }
-            Order::Call(_) | Order::Set(..) => true,
+            Order::Call(_) | Order::Set(..) | Order::Say(_) => true,
         });
         chosen
     }
@@ -187,7 +193,9 @@ impl State {
 
     // Lets go of what cannot be sent: a press must not act long after it was made.
     fn drop_orders(&mut self) {
-        self.report.is_refused |= !self.orders.is_empty() || !self.sets.is_empty();
+        let said = self.orders.iter().filter(|order| matches!(order, Order::Say(_))).count();
+        self.report.answers.extend((0..said).map(|_| Answer::default()));
+        self.report.is_refused |= self.orders.len() > said || !self.sets.is_empty();
         self.orders.clear();
         self.sets.clear();
     }
@@ -219,7 +227,10 @@ impl State {
         }
         if let Some(path) = self.take_choice() {
             talk.choose(&path);
-            talk.take_news();
+            // What was said is answered whichever dashboard shows.
+            let answers = talk.take_news().answers;
+            self.unanswered -= answers.len();
+            self.report.answers.extend(answers);
             self.choose(path);
         }
         let news = talk.take_news();
@@ -231,6 +242,8 @@ impl State {
         self.report.plan = news.plan.or(self.report.plan.take());
         self.report.changes.extend(news.changes);
         self.report.is_refused |= news.is_refused;
+        self.unanswered -= news.answers.len();
+        self.report.answers.extend(news.answers);
         if news.is_live && self.link != Link::Live {
             self.failures = 0;
             self.set_link(Link::Live);
@@ -245,6 +258,10 @@ impl State {
                         self.sets.retain(|set| set.0 != entity);
                         self.sets.push((entity, call));
                     }
+                    Order::Say(words) => {
+                        self.unanswered += 1;
+                        talk.say(words);
+                    }
                 }
             }
             wait_ms = self.send_sets(talk, now_ms).map_or(wait_ms, |set_ms| wait_ms.min(set_ms));
@@ -255,6 +272,8 @@ impl State {
     /// Ends the conversation, with why where it failed.
     pub fn end_talk(&mut self, result: Result<(), Fault>, now_ms: u64) {
         self.is_talking = false;
+        let unanswered = core::mem::take(&mut self.unanswered);
+        self.report.answers.extend((0..unanswered).map(|_| Answer::default()));
         self.drop_orders();
         let Err(fault) = result else {
             return self.set_link(Link::Off);
@@ -277,6 +296,7 @@ mod tests {
     use super::super::talk::tests::BOARDS;
     use super::*;
     use crate::domain::house::tests::access;
+    use alloc::vec;
 
     fn call(service: &str) -> Call {
         Call { domain: "light".into(), service: service.into(), data: None, target: None }
@@ -343,6 +363,26 @@ mod tests {
         assert!(talk.take_frames().is_empty());
         state.exchange(&mut talk, 1_300).unwrap();
         assert_eq!(talk.take_frames().len(), 1);
+    }
+
+    #[test]
+    fn all_that_is_said_is_answered() {
+        let mut state = ready(Some("r1-remote"));
+        let mut talk = talk(&mut state, 0);
+        talk.take(r#"{"type":"auth_ok"}"#, 0).unwrap();
+        for words in ["one", "two"] {
+            state.order(Order::Say(words.into()));
+        }
+        state.exchange(&mut talk, 0).unwrap();
+        assert!(state.take_report().answers.is_empty() && !talk.take_frames().is_empty());
+        state.order(Order::Say("three".into()));
+        state.end_talk(Err(Fault::NoAnswer), 0);
+        let report = state.take_report();
+        assert_eq!(report.answers, vec![Answer::default(); 3], "what was sent, and what was not");
+        assert!(!report.is_refused, "no press was lost");
+        state.order(Order::Say("four".into()));
+        state.next(100);
+        assert_eq!(state.take_report().answers.len(), 1, "it is not done once Home Assistant is back");
     }
 
     #[test]

@@ -2,11 +2,9 @@
 
 mod session;
 mod state;
-mod talk;
 
 pub use session::{Port, Session, Step, Wish};
 pub use state::{Order, Report, Stage, Standing, State};
-pub use talk::{Said, Talk};
 
 /// Where what the keyboard keeps lies, and its files there: the paired computer's keys and the layout.
 pub const DIRECTORY: &str = ".r1metal/keyboard";

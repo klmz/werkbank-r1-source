@@ -16,6 +16,7 @@ pub mod cost;
 pub mod desk;
 pub mod device;
 pub mod dialogue;
+pub mod dictation;
 pub mod flash;
 pub mod gallery;
 pub mod house;

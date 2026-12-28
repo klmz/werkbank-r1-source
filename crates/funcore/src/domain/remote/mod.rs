@@ -11,6 +11,7 @@ pub(crate) use control::Knob;
 pub(crate) use panel::{Click, Glyph, Line, Panel, Room, Row, Tile, capitalized};
 pub(crate) use state::Link;
 pub use state::{Next, Order, Report, State};
+pub(crate) use talk::Answer;
 pub use talk::Talk;
 
 /// The file the chosen dashboard is kept in, beside the connection.
@@ -35,13 +36,16 @@ struct Board {
     title: alloc::string::String,
 }
 
+// True for the name of what the owner made for the device, which it then takes without being told.
+fn is_for_device(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "r1" || name.starts_with("r1-") || name.starts_with("r1 ") || name.contains("rabbit")
+}
+
 impl Board {
     // True for one made for the device, which is shown without being chosen.
     fn is_for_device(&self) -> bool {
-        [&self.path, &self.title].iter().any(|name| {
-            let name = name.to_ascii_lowercase();
-            name == "r1" || name.starts_with("r1-") || name.starts_with("r1 ") || name.contains("rabbit")
-        })
+        [&self.path, &self.title].into_iter().any(|name| is_for_device(name))
     }
 }
 

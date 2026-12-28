@@ -358,6 +358,11 @@ impl App {
             self.parts.remote.ask(order);
         }
         self.parts.remote.want(self.ui.is_remote_wanted());
+        self.parts.speech.want(self.ui.is_house_talk_wanted());
+        let bids = self.ui.take_house_bids();
+        if !bids.is_empty() {
+            self.parts.speech.ask(bids);
+        }
     }
 
     fn steer_router(&mut self) {

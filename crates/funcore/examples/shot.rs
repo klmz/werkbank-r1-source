@@ -19,6 +19,7 @@ use r1_funcore::domain::cost::{Figure, to_figures};
 use r1_funcore::domain::desk::{self, Place, State as DeskState};
 use r1_funcore::domain::device::{self, Part};
 use r1_funcore::domain::dialogue::Turn;
+use r1_funcore::domain::dictation::Dictation;
 use r1_funcore::domain::gallery::{Kind, Label, Stamp, Thumbnail};
 use r1_funcore::domain::house::{self, Access, Piece, State as HouseState};
 use r1_funcore::domain::magic::{Progress, Stage};
@@ -32,7 +33,7 @@ use r1_funcore::domain::paper::pages::to_pages;
 use r1_funcore::domain::paper::sheet::{self, Subject};
 use r1_funcore::domain::pokedex::entry::Entry as PokedexEntry;
 use r1_funcore::domain::pokedex::state::Article;
-use r1_funcore::domain::remote::{Next as RemoteNext, State as RemoteState};
+use r1_funcore::domain::remote::{Next as RemoteNext, State as RemoteState, Talk as RemoteTalk};
 use r1_funcore::domain::router::{Report as RouterReport, Standing};
 use r1_funcore::domain::rundown;
 use r1_funcore::domain::settings::Settings;
@@ -44,7 +45,7 @@ use r1_funcore::domain::signal::state::{
 };
 use r1_funcore::domain::tally::{Rolls, Shelves, Tally};
 use r1_funcore::domain::translator::state::Remarks;
-use r1_funcore::domain::voice::Phase;
+use r1_funcore::domain::voice::{Job as _, Phase};
 use r1_funcore::domain::web::page::Page;
 use r1_funcore::gfx::icon::{Icon, Point};
 use r1_funcore::gfx::mask::Mask;
@@ -295,6 +296,8 @@ const HOUSE_TALK: [&str; 5] = [
     r#"{"id":3,"type":"result","success":true,"result":{"views":[{"title":"Living room","path":"living","sections":[{"cards":[{"type":"heading","heading":"Lights"},{"type":"tile","entity":"light.dining"},{"type":"tile","entity":"light.floor","icon":"mdi:floor-lamp"},{"type":"tile","entity":"switch.tree","icon":"mdi:pine-tree"},{"type":"button","entity":"scene.movie","name":"Movie night","icon":"mdi:movie-open"}]},{"cards":[{"type":"heading","heading":"Comfort"},{"type":"tile","entity":"climate.living"},{"type":"tile","entity":"cover.window"},{"type":"tile","entity":"media_player.tv"},{"type":"tile","entity":"sensor.outside"},{"type":"tile","entity":"lock.front"}]}]},{"title":"Bedroom","cards":[{"type":"entities","title":"Bedroom","entities":["light.bed","cover.bed","fan.bed"]}]}]}}"#,
     r#"{"id":4,"type":"event","event":{"a":{"light.dining":{"s":"on","a":{"friendly_name":"Dining table","brightness":153,"supported_color_modes":["brightness"]}},"light.floor":{"s":"off","a":{"friendly_name":"Floor lamp","supported_color_modes":["brightness"]}},"switch.tree":{"s":"on","a":{"friendly_name":"Christmas tree"}},"scene.movie":{"s":"2026-12-27T20:00:00+00:00","a":{"friendly_name":"Movie"}},"climate.living":{"s":"heat","a":{"friendly_name":"Heating","temperature":20.5,"current_temperature":19.8,"min_temp":7,"max_temp":30,"target_temp_step":0.5,"hvac_action":"heating"}},"cover.window":{"s":"open","a":{"friendly_name":"Blinds by the window","current_position":40,"supported_features":15}},"media_player.tv":{"s":"unavailable","a":{"friendly_name":"Television","device_class":"tv"}},"sensor.outside":{"s":"3.4","a":{"friendly_name":"Outside","device_class":"temperature","unit_of_measurement":"°C"}},"lock.front":{"s":"locked","a":{"friendly_name":"Front door"}},"light.bed":{"s":"off","a":{"friendly_name":"Bed"}},"cover.bed":{"s":"closed","a":{"friendly_name":"Curtains","device_class":"curtain"}},"fan.bed":{"s":"on","a":{"friendly_name":"Fan","percentage":50,"percentage_step":25}}}}}"#,
 ];
+const HOUSE_PIPELINES: &str = r#"{"id":5,"type":"result","success":true,"result":{"pipelines":[]}}"#;
+const HOUSE_ANSWER: &str = r#"{"id":6,"type":"event","event":{"type":"intent-end","data":{"intent_output":{"response":{"speech":{"plain":{"speech":"The curtains are closing, and the lamp by the sofa is at 30 percent."}},"response_type":"action_done"}}}}}"#;
 const TO_RUNDOWNS: [Step; 4] = [Open("SETTINGS"), Open("FEATURES"), Open("NEWS"), Open("SECTIONS")];
 const TO_SPELLINGS: [Step; 4] = [Open("SETTINGS"), Open("FEATURES"), Open("SIGNAL"), Open("SPELLINGS")];
 // The newest call of the log, called back with sound alone, or with this side's picture.
@@ -1471,7 +1474,17 @@ fn home_turns(folder: &str, degrees: i32) {
 }
 
 // Has the interface told of a connection to Home Assistant, and of the dashboard there as its thread tells it.
-fn show_house(ui: &mut Ui) {
+// Has Home Assistant answer what was said.
+fn answer_house(ui: &mut Ui, (remote, talk): (&mut RemoteState, &mut RemoteTalk), now_ns: u64) {
+    ui.take_remote_orders().into_iter().for_each(|order| remote.order(order));
+    for message in ["{}", HOUSE_PIPELINES, HOUSE_ANSWER] {
+        talk.take(message, 0).expect("Home Assistant answers");
+        remote.exchange(talk, 0).expect("it is there");
+    }
+    ui.take_remote_report(remote.take_report(), now_ns);
+}
+
+fn show_house(ui: &mut Ui) -> (RemoteState, Box<RemoteTalk>) {
     let piece = Piece::parse(HOUSE_CODE).expect("an address and a token");
     let access = Access::new(&[7; 16]).with(piece);
     let mut house = HouseState::default();
@@ -1489,6 +1502,7 @@ fn show_house(ui: &mut Ui) {
         remote.exchange(&mut talk, 0).expect("it is there");
     }
     ui.take_remote_report(remote.take_report(), 0);
+    (remote, talk)
 }
 
 impl Stock {
@@ -1515,7 +1529,7 @@ impl Stock {
             Stock::Spellings => drop(ui.recall_spellings(Spellings::parse(SPELLINGS))),
             Stock::Calls => drop(ui.take_call_log(Some(fake_log()), Some(fake_callees()))),
             Stock::Day(day) => drop(ui.set_chat_day(NEWS_DAY, to_entries(day))),
-            Stock::House => show_house(ui),
+            Stock::House => drop(show_house(ui)),
         }
     }
 }
@@ -1846,11 +1860,24 @@ fn touch(folder: &str) {
     hand.shoot("proposals_new");
     let kept = r1_funcore::ai::key::Kept::default().with(r1_funcore::ai::key::Service::Gemini);
     let _ = hand.ui.take_key_report(&r1_funcore::ai::key::Report::with_start(Some(kept), false), 0);
-    show_house(&mut hand.ui);
+    let (mut remote, mut talk) = show_house(&mut hand.ui);
     let token = format!(r#"{{"token":"wbr_{}"}}"#, "a".repeat(43));
     hand.desk.end_read(desk::Access::from_pairing("https://desk.example.org/r1", token.as_bytes()).expect("a pairing"));
     hand.drag(RIGHT.0, RIGHT.1);
     hand.shoot("home");
+    hand.hold(240, 610);
+    hand.ui.set_microphone(SAMPLE_PEAK);
+    hand.now = run_to_rest(&mut hand.ui, hand.now);
+    hand.shoot("home_talking");
+    hand.lift();
+    let mut said = Dictation::default();
+    said.take_words("Close the curtains and dim the lamp by the sofa".into());
+    hand.ui.take_house_said(said.report(Phase::Idle), hand.now);
+    hand.shoot("home_asked");
+    answer_house(&mut hand.ui, (&mut remote, &mut talk), hand.now);
+    hand.shoot("home_answered");
+    hand.now += 11 * NANOS_PER_SECOND;
+    hand.ui.tick(hand.now);
     hand.hold(200, 90);
     hand.pull((200, 90), (260, 90));
     hand.shoot("home_dimming");

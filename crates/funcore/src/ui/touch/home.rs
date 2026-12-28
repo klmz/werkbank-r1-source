@@ -1,9 +1,13 @@
 use super::act::{Act, Choice, Slider};
+use super::flow::wrap;
 use super::key_of;
 use super::page::{GAP, MARGIN, Page, Row as ListRow, Size, Stack, Tone};
+use crate::base::pixel::Color;
 use crate::domain::remote::{Knob, Line, Link, Room, Row, Tile};
 use crate::domain::scene::Scan;
+use crate::domain::voice::Phase;
 use crate::gfx::Rect;
+
 use crate::ui::Ui;
 use crate::ui::screen::Screen;
 use crate::ui::screen::house::fault_word;
@@ -15,6 +19,8 @@ const PANEL: i32 = 176;
 const STEPPED_BACK: f32 = 0.75;
 // The widest word of a tile that still leaves its name room.
 const WORD: i32 = 190;
+// The most lines of an answer that show.
+const ANSWER_LINES: usize = 4;
 // What is asked of these is done and over: they are neither on nor off.
 const MOMENTARY: [&str; 6] = ["", "scene", "script", "button", "input_button", "automation"];
 // These are read, not pressed.
@@ -102,7 +108,7 @@ impl Ui {
         stack.button("Type the address", Tone::Plain, Some(Act::Address));
     }
 
-    pub(super) fn home_page(&self, rooms: &[Room]) -> Page {
+    pub(super) fn home_page(&self, rooms: &[Room], now_ns: u64) -> Page {
         let (panel, roles) = (&self.remote.panel, self.roles);
         let mut stack = self.to_stack(0);
         let key = key_of("home", &[panel.sub_title().as_deref().unwrap_or_default()]);
@@ -134,9 +140,49 @@ impl Ui {
         }
         let mut figure = self.to_stack(0);
         self.add_figure(&mut figure, rooms);
-        let mut page = self.to_page(key, stack, None);
-        page.fixed = figure.parts;
+        let mut page = self.to_page(key, stack, Some(self.house_foot(now_ns)));
+        page.fixed.append(&mut figure.parts);
         page
+    }
+
+    // What a hold does here, or what became of what was said last.
+    fn house_foot(&self, now_ns: u64) -> (i32, Stack<'_>) {
+        let speech = &self.remote.speech;
+        if speech.voice.is_talking {
+            return self.talking_foot("do it", false);
+        }
+        match (speech.voice.phase, &speech.answer) {
+            (Phase::Thinking, _) => self.answer_foot("One moment\u{2026}", self.roles.glow),
+            (Phase::Idle, Some((answer, _))) => {
+                let words = match answer.words.trim() {
+                    "" if answer.is_done => "Done",
+                    "" => "Home Assistant did not answer. Say it again",
+                    words => words,
+                };
+                self.answer_foot(words, if answer.is_done { self.roles.text } else { self.roles.alert })
+            }
+            _ => self.resting_foot(&speech.voice, ("Hold here or the side button to talk", None), now_ns),
+        }
+    }
+
+    // What was understood, and what Home Assistant says to it.
+    fn answer_foot(&self, answer: &str, colour: Color) -> (i32, Stack<'_>) {
+        let (roles, width) = (self.roles, self.ruler.width);
+        let lines = wrap(&self.ruler.reading, answer, width - 2 * MARGIN, ANSWER_LINES);
+        let (said, line) = (self.ruler.prose.height as i32, self.ruler.reading.height as i32);
+        let height = 3 * GAP + said + line * lines.len() as i32;
+        let top = self.ruler.height - height;
+        let mut foot = self.to_stack(top);
+        foot.plate(Rect::new(0, top, width, height), roles.surface(), None);
+        foot.rule(top);
+        foot.y = top + GAP;
+        foot.line((MARGIN, foot.y), foot.width, Size::Small, &self.remote.speech.words, roles.text_dim);
+        foot.y += said + GAP;
+        for words in &lines {
+            foot.line((MARGIN, foot.y), foot.width, Size::Read, words, colour);
+            foot.y += line;
+        }
+        (top, foot)
     }
 
     fn add_boards(&self, stack: &mut Stack<'_>) {

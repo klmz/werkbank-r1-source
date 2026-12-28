@@ -1,9 +1,10 @@
-use super::Board;
 use super::control::Call;
 use super::entity::{Change, read_changes};
 use super::plan::Plan;
+use super::{Board, is_for_device};
 use crate::base::json::{escape, items, text_at, unescape, value_at};
 use crate::domain::house::Fault;
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -14,6 +15,8 @@ const SILENT_AFTER_MS: u64 = 40_000;
 const OVERVIEW: &str = "Overview";
 // The path newer versions list the dashboard Home Assistant opens on by.
 const OVERVIEW_PATH: &str = "lovelace";
+// How long Home Assistant's assistant may take over what was said, in seconds.
+const RUN_S: u32 = 30;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ask {
@@ -21,6 +24,23 @@ enum Ask {
     Config,
     Entities,
     Call,
+    Pipelines,
+    Run,
+}
+
+/// What Home Assistant's assistant answered to what was said; nothing where it was not reached.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub(crate) struct Answer {
+    pub(crate) words: String,
+    pub(crate) is_done: bool,
+}
+
+// The assistants Home Assistant has, as far as they are known.
+enum Pipeline {
+    Unknown,
+    Asked,
+    // The one made for the device; none for the one Home Assistant prefers.
+    Known(Option<String>),
 }
 
 /// What a conversation brought since this was last taken.
@@ -33,6 +53,7 @@ pub(super) struct News {
     pub(super) changes: Vec<Change>,
     pub(super) is_live: bool,
     pub(super) is_refused: bool,
+    pub(super) answers: Vec<Answer>,
 }
 
 /// A conversation with Home Assistant over its WebSocket: the dashboards, the chosen one as it is set, its entities as they change, and the calls the owner makes.
@@ -48,6 +69,13 @@ pub struct Talk {
     watch: Option<u32>,
     heard_ms: u64,
     is_pinged: bool,
+    pipeline: Pipeline,
+    // What was said and waits for the pipeline to be known or for the answer before it.
+    said: VecDeque<String>,
+    // The number of what the assistant works on.
+    run: Option<u32>,
+    // What the assistant calls the talk so far, so that "and the other one" is understood.
+    thread: Option<String>,
     news: News,
 }
 
@@ -56,6 +84,11 @@ impl core::fmt::Debug for Talk {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "Talk({:?})", self.choice)
     }
+}
+
+// The text at a path as it is read, empty where there is none.
+fn told(text: &str, path: &[&str]) -> String {
+    text_at(text, path).map(unescape).unwrap_or_default()
 }
 
 impl Talk {
@@ -71,6 +104,10 @@ impl Talk {
             watch: None,
             heard_ms: now_ms,
             is_pinged: false,
+            pipeline: Pipeline::Unknown,
+            said: VecDeque::new(),
+            run: None,
+            thread: None,
             news: News {
                 boards: None,
                 choice: None,
@@ -78,6 +115,7 @@ impl Talk {
                 changes: Vec::new(),
                 is_live: false,
                 is_refused: false,
+                answers: Vec::new(),
             },
         }
     }
@@ -165,6 +203,15 @@ impl Talk {
                 self.news.plan = Some(plan);
             }
             Ask::Entities | Ask::Call => self.news.is_refused |= !is_done,
+            Ask::Pipelines => {
+                let mut pipelines = items(text, &["result", "pipelines"]);
+                let own =
+                    pipelines.find(|item| text_at(item, &["name"]).is_some_and(|name| is_for_device(&unescape(name))));
+                self.pipeline = Pipeline::Known(own.and_then(|item| text_at(item, &["id"])).map(unescape));
+                self.run_next();
+            }
+            Ask::Run if !is_done => self.end_run(Answer { words: told(text, &["error", "message"]), is_done: false }),
+            Ask::Run => {}
         }
     }
 
@@ -172,7 +219,9 @@ impl Talk {
         let Some(event) = value_at(text, &["event"]) else {
             return;
         };
-        if self.watch == Some(number) {
+        if self.run == Some(number) {
+            self.take_run(event);
+        } else if self.watch == Some(number) {
             self.news.changes.extend(read_changes(event));
             self.news.is_live = true;
         } else if text_at(event, &["event_type"]) == Some("lovelace_updated") {
@@ -183,6 +232,60 @@ impl Talk {
             }
             self.ask(Ask::Boards, "lovelace/dashboards/list", "");
         }
+    }
+
+    // Takes a step of the assistant's.
+    fn take_run(&mut self, event: &str) {
+        match text_at(event, &["type"]).unwrap_or_default() {
+            "intent-end" => {
+                let output = ["data", "intent_output"];
+                let at = |path: &[&str]| told(event, &[&output, path].concat());
+                self.thread = Some(at(&["conversation_id"])).filter(|thread| !thread.is_empty());
+                let words = at(&["response", "speech", "plain", "speech"]);
+                self.end_run(Answer { words, is_done: at(&["response", "response_type"]) != "error" });
+            }
+            "error" => self.end_run(Answer { words: told(event, &["data", "message"]), is_done: false }),
+            "run-end" => self.end_run(Answer::default()),
+            _ => {}
+        }
+    }
+
+    fn end_run(&mut self, answer: Answer) {
+        self.run = None;
+        self.news.answers.push(answer);
+        self.run_next();
+    }
+
+    // Has the assistant do the next of what was said, one after another, as each may hang on the one before.
+    fn run_next(&mut self) {
+        if self.run.is_some() || self.said.is_empty() {
+            return;
+        }
+        let Pipeline::Known(own) = &self.pipeline else {
+            if matches!(self.pipeline, Pipeline::Unknown) {
+                self.pipeline = Pipeline::Asked;
+                self.ask(Ask::Pipelines, "assist_pipeline/pipeline/list", "");
+            }
+            return;
+        };
+        let Some(words) = self.said.pop_front() else { return };
+        let member = |name: &str, value: &Option<String>| {
+            value.as_ref().map(|value| format!(r#","{name}":"{}""#, escape(value))).unwrap_or_default()
+        };
+        let more = format!(
+            r#","start_stage":"intent","end_stage":"intent","input":{{"text":"{}"}},"timeout":{RUN_S}{}{}"#,
+            escape(&words),
+            member("pipeline", own),
+            member("conversation_id", &self.thread)
+        );
+        self.ask(Ask::Run, "assist_pipeline/run", &more);
+        self.run = Some(self.number);
+    }
+
+    /// Has Home Assistant's assistant do what the words ask.
+    pub(super) fn say(&mut self, words: String) {
+        self.said.push_back(words);
+        self.run_next();
     }
 
     /// Takes a message of Home Assistant's; a fault where it does not let the device in.
@@ -335,5 +438,50 @@ pub(super) mod tests {
         assert!(talk.take_frames()[0].starts_with(r#"{"id":3,"type":"call_service""#));
         talk.take(r#"{"id":3,"type":"result","success":false,"error":{"code":"not_found"}}"#, 0).unwrap();
         assert!(talk.take_news().is_refused && !talk.take_news().is_refused);
+    }
+
+    const DONE: &str = r#""type":"event","event":{"type":"intent-end","data":{"intent_output":{"response":{"speech":{"plain":{"speech":"The \"lamp\" is on."}},"response_type":"action_done"},"conversation_id":"c1"}}}}"#;
+
+    #[test]
+    fn what_is_said_is_done_by_the_devices_own_assistant() {
+        let mut talk = talk(None);
+        talk.take_frames();
+        talk.say("lamp \"on\"".into());
+        talk.say("and off".into());
+        assert_eq!(talk.take_frames(), [r#"{"id":3,"type":"assist_pipeline/pipeline/list"}"#], "asked once");
+        let list = r#"{"id":3,"type":"result","success":true,"result":{"pipelines":[{"id":"p0","name":"Home"},{"id":"p1","name":"R1"}],"preferred_pipeline":"p0"}}"#;
+        talk.take(list, 0).unwrap();
+        assert_eq!(
+            talk.take_frames(),
+            [
+                r#"{"id":4,"type":"assist_pipeline/run","start_stage":"intent","end_stage":"intent","input":{"text":"lamp \"on\""},"timeout":30,"pipeline":"p1"}"#
+            ]
+        );
+        talk.take(r#"{"id":4,"type":"result","success":true,"result":null}"#, 0).unwrap();
+        talk.take(r#"{"id":4,"type":"event","event":{"type":"intent-start","data":{}}}"#, 0).unwrap();
+        assert!(talk.take_news().answers.is_empty() && talk.take_frames().is_empty(), "one after another");
+        talk.take(&format!(r#"{{"id":4,{DONE}"#), 0).unwrap();
+        assert_eq!(talk.take_news().answers, [Answer { words: r#"The "lamp" is on."#.into(), is_done: true }]);
+        let frames = talk.take_frames();
+        assert!(frames[0].contains("and off") && frames[0].contains(r#""conversation_id":"c1""#), "{frames:?}");
+        talk.take(r#"{"id":4,"type":"event","event":{"type":"run-end","data":null}}"#, 0).unwrap();
+        assert!(talk.take_news().answers.is_empty(), "the end of one answered already");
+        talk.take(
+            r#"{"id":5,"type":"event","event":{"type":"error","data":{"code":"timeout","message":"Too slow"}}}"#,
+            0,
+        )
+        .unwrap();
+        assert_eq!(talk.take_news().answers, [Answer { words: "Too slow".into(), is_done: false }]);
+    }
+
+    #[test]
+    fn without_an_assistant_of_its_own() {
+        let mut talk = talk(None);
+        talk.take_frames();
+        talk.say("lamp on".into());
+        talk.take(r#"{"id":3,"type":"result","success":false,"error":{"code":"unknown_command"}}"#, 0).unwrap();
+        assert!(!talk.take_frames()[1].contains(r#""pipeline":"#), "Home Assistant's preferred one does it");
+        talk.take(r#"{"id":4,"type":"result","success":false,"error":{"code":"x","message":"No"}}"#, 0).unwrap();
+        assert_eq!(talk.take_news().answers, [Answer { words: "No".into(), is_done: false }]);
     }
 }

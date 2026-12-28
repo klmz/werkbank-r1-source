@@ -424,7 +424,7 @@ impl Ui {
             (Some(Screen::Known), _) => self.known_page(),
             (Some(Screen::Keyboard | Screen::HouseKeys), _) => self.typed_page(),
             (Some(Screen::Key), _) => self.scan_page(),
-            _ => self.home_page(&self.remote.panel.rooms()),
+            _ => self.home_page(&self.remote.panel.rooms(), now_ns),
         };
         let last = core::mem::replace(&mut self.front.page, page);
         self.begin_shift(last, now_ns);

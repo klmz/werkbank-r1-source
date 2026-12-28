@@ -169,7 +169,7 @@ Each field pair is a kind of `Kind` in `Kind`'s order; the cost screen groups th
 | A turn's later responses, its transcription (`Subject::Conversation`), what is said to a thread of werkbank's (`Subject::Desk`), its voice, a recollection (`Entry::work(Kind::Chat)`, `Ledger::add_reading`) | cost to the conversation, no turn |
 | A web search of a conversation's answer, a failed one's too (`Answer::add_to_ledger`, `Kind::Search`) | one, and its cost |
 | A name said to the Pokédex is transcribed (`Subject::PokedexName`, `Kind::Pokedex`) | one, and its cost |
-| A message said for Signal is transcribed (`Subject::Message`, `Kind::Dictation`) | one, and its cost |
+| A message said for Signal (`Subject::Message`), words for a computer (`Subject::Keyboard`) or a command for Home Assistant (`Subject::House`) are transcribed (`Kind::Dictation`) | one, and its cost |
 | A request said to the browser is transcribed (`Subject::WebRequest`, `Entry::work(Kind::Web)`) | cost to the browser's steps, no count |
 | A request said to the bell is transcribed (`Subject::BellRequest`, `Entry::work(Kind::Bell)`) | cost to the bell's requests, no count |
 | A request for the rundowns is read by the language model (`Work::RundownLines`), at its tokens and a cent for each web search among its answer's items, one that came to nothing too; a request said for them is transcribed (`Subject::RundownsRequest`); both as `Entry::work(Kind::Rundown)` | cost to the rundowns, no count |

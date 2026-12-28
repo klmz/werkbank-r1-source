@@ -4,9 +4,8 @@ use crate::wifi::radio::{Hold, NetworkDown};
 use r1_funcore::ai::fault::Fault;
 use r1_funcore::ai::key::Service;
 use r1_funcore::ai::transcript::Subject;
-use r1_funcore::domain::cause::Cause;
-use r1_funcore::domain::keyboard;
-use r1_funcore::domain::voice::{Phase, Query};
+use r1_funcore::domain::dictation::Dictation;
+use r1_funcore::domain::voice::Query;
 use std::ffi::CStr;
 use std::io;
 
@@ -26,7 +25,7 @@ impl Talk {
 }
 
 impl Worker for Writer {
-    type State = keyboard::Talk;
+    type State = Dictation;
     type Stay = Hold;
     const NAME: &str = "keyboard";
     const THREADS: [&str; 2] = ["keys talk", "keys words"];
@@ -38,18 +37,6 @@ impl Worker for Writer {
     }
 
     fn turn(&self, shared: &Shared<Self>, stay: &mut Option<Hold>, inputs: Vec<Query>) {
-        for query in inputs {
-            let Some(hold) = stay.as_ref() else { return };
-            match shared.write_down(query, hold.down(), (Subject::Keyboard, &[]), UNWRITTEN) {
-                Ok(words) if words.is_empty() => shared.set_phase(Phase::Failed(Cause::NotHeard)),
-                Ok(words) => {
-                    let mut state = shared.board.lock();
-                    state.job.take_words(words);
-                    state.set_phase(Phase::Idle);
-                }
-                Err(fault) => shared.fail(&fault),
-            }
-        }
-        shared.board.raise();
+        shared.dictate(inputs, stay.as_ref(), Subject::Keyboard, UNWRITTEN);
     }
 }

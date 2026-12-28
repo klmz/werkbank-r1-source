@@ -4,13 +4,14 @@ use super::*;
 use crate::ai::key::{Kept, Report as KeyReport, Service};
 use crate::base::pixel::PixelFormat;
 use crate::domain::desk::{Access, Order as DeskOrder, Place, State as DeskState, Task};
+use crate::domain::dictation::Said;
 use crate::domain::house::tests::access;
 use crate::domain::house::{self, Order as HouseOrder, State as HouseState};
-use crate::domain::keyboard::{self, Order as KeyboardOrder, Report as KeyboardReport, Stage, Standing};
+use crate::domain::keyboard::{Order as KeyboardOrder, Report as KeyboardReport, Stage, Standing};
 use crate::domain::remote::{Link, Next, Order as RemoteOrder, Row, State as RemoteState, Talk};
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Settings};
-use crate::domain::voice::Bid;
+use crate::domain::voice::{Bid, Phase};
 use crate::hw::bluetooth::keys::{Key as BluetoothKey, Layout};
 use crate::hw::power::Power;
 use crate::input::Event;
@@ -382,14 +383,15 @@ fn tiles() {
     hand.tap(&tile(1));
     assert!(matches!(hand.ui.take_remote_orders()[..], [RemoteOrder::Call(_)]));
     let (x, y) = hand.middle_of(&tile(0));
+    let foot = hand.page().fixed.len();
     hand.hold((x, y));
     assert!(hand.ui.take_remote_orders().is_empty(), "the hold alone changes nothing");
     hand.put(x + 90, y);
     hand.wait(MS);
-    assert!(!hand.page().fixed.is_empty(), "its value shows large");
+    assert!(hand.page().fixed.len() > foot, "its value shows large");
     hand.lift();
     assert!(matches!(hand.ui.take_remote_orders()[..], [RemoteOrder::Set(..)]));
-    assert_eq!((hand.ui.front.column, hand.page().fixed.len()), (Column::Home, 0));
+    assert_eq!((hand.ui.front.column, hand.page().fixed.len()), (Column::Home, foot));
     hand.tap(&tile(2));
     assert!(hand.ui.take_remote_orders().is_empty(), "a lock asks first");
     hand.tap(&tile(2));
@@ -646,7 +648,7 @@ impl Hand {
     }
 
     fn hear(&mut self, words: &str) {
-        let said = keyboard::Said { phase: crate::domain::voice::Phase::Idle, words: vec![words.into()] };
+        let said = Said { phase: Phase::Idle, words: vec![words.into()] };
         let _ = self.ui.take_dictation(said, self.now);
         self.wait(MS);
     }
@@ -722,4 +724,67 @@ fn the_button_ends_feedback() {
     hand.swipe_right();
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Drop], "leaving the page takes it back");
     assert!(!hand.ui.is_keyboard_wanted());
+}
+
+#[test]
+fn home_assistant_does_what_is_said() {
+    let mut hand = Hand::new();
+    hand.keep(Kept::default().with(Service::Gemini));
+    hand.connect();
+    assert!(hand.ui.is_house_talk_wanted());
+    let foot = (240, 610);
+    hand.hold(foot);
+    assert!(hand.ui.is_front_talking());
+    hand.lift();
+    assert_eq!(hand.ui.take_house_bids(), [Bid::Listen, Bid::Send]);
+    hand.hold(foot);
+    hand.put(240, 400);
+    hand.lift();
+    assert_eq!(hand.ui.take_house_bids(), [Bid::Listen, Bid::Drop], "a finger slid up takes it back");
+    assert_eq!(hand.press(SECOND), None);
+    assert_eq!(hand.ui.front.column, Column::Home, "the button talks here, and leads nowhere else");
+    assert_eq!(hand.ui.take_house_bids(), [Bid::Listen, Bid::Send]);
+    let _ = hand.ui.take_remote_orders();
+    let said = Said { phase: Phase::Idle, words: vec!["Lamp off".into()] };
+    let _ = hand.ui.take_house_said(said, hand.now);
+    assert_eq!(hand.ui.take_remote_orders(), [RemoteOrder::Say("Lamp off".into())]);
+    assert_eq!(hand.ui.remote.speech.voice.phase, Phase::Thinking);
+    hand.remote.order(RemoteOrder::Say("Lamp off".into()));
+    assert_eq!(hand.press(50 * MS), Some(Action::Sleep));
+    assert!(hand.ui.is_remote_wanted(), "put away at once, the device still has it done");
+    hand.ui.note_wake(hand.now, false);
+    hand.tell(&[
+        STATES,
+        r#"{"id":5,"type":"result","success":false}"#,
+        r#"{"id":6,"type":"event","event":{"type":"intent-end","data":{"intent_output":{"response":{"speech":{"plain":{"speech":"It is off."}},"response_type":"action_done"}}}}}"#,
+    ]);
+    assert_eq!(hand.ui.remote.speech.voice.phase, Phase::Idle);
+    assert!(hand.ui.remote.speech.answer.as_ref().is_some_and(|(answer, _)| answer.words == "It is off."));
+    hand.wait(11 * SECOND);
+    assert!(hand.ui.remote.speech.answer.is_none(), "the answer makes way by itself");
+}
+
+#[test]
+fn what_is_said_and_lost_is_told() {
+    let mut hand = Hand::new();
+    hand.keep(Kept::default().with(Service::Gemini));
+    hand.connect();
+    let said = Said { phase: Phase::Idle, words: vec!["Lamp off".into()] };
+    let _ = hand.ui.take_house_said(said, hand.now);
+    hand.remote.order(RemoteOrder::Say("Lamp off".into()));
+    hand.tell(&[STATES]);
+    hand.remote.end_talk(Err(house::Fault::NoAnswer), 0);
+    let _ = hand.ui.take_remote_report(hand.remote.take_report(), hand.now);
+    assert!(hand.ui.remote.speech.answer.as_ref().is_some_and(|(answer, _)| !answer.is_done));
+    assert_eq!(hand.ui.remote.speech.voice.phase, Phase::Idle, "it waits for nothing any more");
+}
+
+#[test]
+fn talking_to_the_house_without_a_key_asks_for_it() {
+    let mut hand = Hand::new();
+    hand.keep(Kept::default().with(Service::Claude));
+    hand.connect();
+    hand.hold((240, 610));
+    assert!(hand.ui.take_house_bids().is_empty());
+    assert_eq!((hand.ui.screen, hand.ui.keying.subject), (Some(Screen::Key), Scan::Key));
 }

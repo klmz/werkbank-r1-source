@@ -157,7 +157,7 @@ impl Ui {
         action
     }
 
-    // The button let go: a hold talks where there is a chat and leads to them elsewhere, a press turns the screen off.
+    // The button let go: a hold talks where somebody listens and leads to them elsewhere, a press turns the screen off.
     fn end_button(&mut self, is_held: bool, now_ns: u64) -> Option<Action> {
         // Any press ends what is said without a hold.
         if self.computer.is_hands_free {
@@ -179,30 +179,32 @@ impl Ui {
         None
     }
 
-    // True where a hold talks to the thread that shows or to the computer, with nothing over it.
+    // True where a hold talks to the thread that shows, to the computer or to Home Assistant, with nothing over it.
     fn does_front_hear(&self) -> bool {
         let is_heard = match self.screen {
             Some(Screen::DeskPage) => self.does_desk_hear(),
             Some(Screen::Computer) => self.computer_stage() == Stage::Ready,
+            Some(Screen::Remote) => self.does_house_hear(),
             _ => false,
         };
         is_heard && self.front.sheet.is_none() && !self.is_front_talking()
     }
 
     pub(in crate::ui) const fn is_front_talking(&self) -> bool {
-        self.desk.page.voice.is_talking || self.computer.voice.is_talking
+        self.desk.page.voice.is_talking || self.computer.voice.is_talking || self.remote.speech.voice.is_talking
     }
 
     fn begin_front_talk(&mut self) {
-        if self.screen == Some(Screen::Computer) {
-            self.computer.voice.listen(&mut self.computer.bids);
-        } else {
-            self.desk.page.voice.listen(&mut self.desk.page.bids);
+        match self.screen {
+            Some(Screen::Computer) => self.computer.voice.listen(&mut self.computer.bids),
+            Some(Screen::Remote) => self.begin_house_talk(),
+            _ => self.desk.page.voice.listen(&mut self.desk.page.bids),
         }
     }
 
     fn end_talk(&mut self, is_sent: bool) {
         self.computer.is_hands_free = false;
+        self.end_house_talk(is_sent);
         if is_sent {
             self.desk.page.voice.send(&mut self.desk.page.bids);
             self.computer.voice.send(&mut self.computer.bids);
@@ -273,7 +275,9 @@ impl Ui {
     }
 
     fn begin_hold(&mut self, act: Option<&Act>, x: i32) -> Mode {
-        if self.does_front_hear() {
+        // On Home a finger that rests on a line is there for the line.
+        let is_on_line = self.screen == Some(Screen::Remote) && act.is_some();
+        if self.does_front_hear() && !is_on_line {
             if self.is_speech_keyless() {
                 self.scan_from_here(Scan::Key);
                 return Mode::Spent;
