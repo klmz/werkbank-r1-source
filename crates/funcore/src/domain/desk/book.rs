@@ -1,5 +1,5 @@
 use super::state::{Content, Found};
-use super::{Contents, Fault, Message, Place, Project, Proposal};
+use super::{Contents, Fault, Message, Place, Progress, Project, Proposal};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -28,8 +28,12 @@ enum Sending {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SayingState {
+    // Another's, or one that was answered.
     There,
     UnderWay,
+    Sent,
+    // Claude has read it.
+    Read,
     Failed,
 }
 
@@ -40,13 +44,6 @@ pub(crate) struct Saying<'a> {
     pub(crate) is_mine: bool,
     pub(crate) text: &'a str,
     pub(crate) state: SayingState,
-}
-
-impl Saying<'_> {
-    fn of(message: &Message) -> Saying<'_> {
-        let Message { from, is_mine, text, .. } = message;
-        Saying { from, is_mine: *is_mine, text, state: SayingState::There }
-    }
 }
 
 /// A proposal or a thread in a list that spans every project.
@@ -76,6 +73,7 @@ pub(crate) struct Book {
     page: Option<Place>,
     title: String,
     messages: Option<Vec<Message>>,
+    progress: Progress,
     proposal: Option<Proposal>,
     is_approved: bool,
     // werkbank's words on the last thing done on the page.
@@ -176,6 +174,7 @@ impl Book {
             self.outgoing.retain(|outgoing| outgoing.sending == Sending::UnderWay);
         }
         (self.messages, self.proposal, self.is_approved, self.note) = (None, None, false, None);
+        self.progress = Progress::default();
     }
 
     // The projects with what stands in each, as far as that was read.
@@ -309,11 +308,12 @@ impl Book {
                 *kept = Some(contents);
                 true
             }
-            Content::Messages { is_whole, messages } => {
+            Content::Messages { is_whole, messages, progress } => {
                 if self.page.as_ref() != Some(&found.place) {
                     return false;
                 }
-                let has_news = !messages.is_empty() || self.messages.is_none();
+                let is_further = core::mem::replace(&mut self.progress, progress) != progress;
+                let has_news = is_further || !messages.is_empty() || self.messages.is_none();
                 let kept = self.messages.get_or_insert_default();
                 if is_whole {
                     kept.clear();
@@ -407,12 +407,28 @@ impl Book {
         let own = self.outgoing.iter().filter(|out| Some(&out.place) == self.page.as_ref()).map(|out| {
             let state = match out.sending {
                 Sending::UnderWay => SayingState::UnderWay,
-                Sending::Sent => SayingState::There,
+                Sending::Sent => SayingState::Sent,
                 Sending::Failed => SayingState::Failed,
             };
             Saying { from: "", is_mine: true, text: &out.text, state }
         });
-        self.messages.iter().flatten().map(Saying::of).chain(own).collect()
+        let messages = self.messages.as_deref().unwrap_or_default();
+        // Up to the last answer nobody asks any more what became of a message.
+        let answered = messages.iter().rposition(|message| !message.is_mine).map_or(0, |at| at + 1);
+        let told = messages.iter().enumerate().map(|(at, message)| {
+            let state = match message.seq {
+                _ if at < answered => SayingState::There,
+                seq if seq <= self.progress.read => SayingState::Read,
+                _ => SayingState::Sent,
+            };
+            Saying { from: &message.from, is_mine: message.is_mine, text: &message.text, state }
+        });
+        told.chain(own).collect()
+    }
+
+    /// True while Claude works on an answer in the thread the page shows.
+    pub(crate) fn is_claude_working(&self) -> bool {
+        self.progress.is_working && self.thread().is_some()
     }
 
     /// The proposal the page shows: its title, and its summary and body.
@@ -537,6 +553,35 @@ mod tests {
         assert!(book.page_text().contains("Again"));
         assert!(book.take(found(thread, &[MESSAGES])));
         assert!(!book.page_text().contains("Again"), "the look brings it from werkbank");
+    }
+
+    #[test]
+    fn what_became_of_a_message() {
+        let mut book = project();
+        book.open(1);
+        let thread = book.thread().unwrap();
+        let states = |book: &Book| book.sayings().iter().map(|saying| saying.state).collect::<Vec<_>>();
+        let answer = |claude: &str| {
+            let own =
+                r#"{"seq":10,"from":"me","mine":true,"text":"Go"},{"seq":11,"from":"me","mine":true,"text":"on"}"#;
+            MESSAGES.replace("\"at\":2}]}", &format!("\"at\":2}},{own}]{claude}}}"))
+        };
+        book.take(found(thread.clone(), &[&answer("")]));
+        let (there, sent, read) = (SayingState::There, SayingState::Sent, SayingState::Read);
+        assert_eq!(states(&book), [there, there, sent, sent], "a werkbank that tells no more");
+        book.take(found(thread.clone(), &[&answer(r#","claude":{"read":10,"working":false}"#)]));
+        assert_eq!((states(&book), book.is_claude_working()), (alloc::vec![there, there, read, sent], false));
+        let working = answer(r#","claude":{"read":11,"working":true}"#);
+        assert!(book.take(found(thread.clone(), &[&working])));
+        assert_eq!((states(&book), book.is_claude_working()), (alloc::vec![there, there, read, read], true));
+        let mut news = found(thread, &[r#"{"messages":[],"claude":{"read":11,"working":false}}"#]);
+        if let Content::Messages { is_whole, .. } = &mut news.content {
+            *is_whole = false;
+        }
+        assert!(book.take(news.clone()) && !book.is_claude_working(), "told without a new message");
+        assert!(!book.take(news));
+        book.open(2);
+        assert!(!book.is_claude_working(), "another thread's");
     }
 
     #[test]

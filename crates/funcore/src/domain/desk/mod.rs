@@ -257,6 +257,14 @@ struct Message {
     text: String,
 }
 
+// How far Claude is with a thread, as werkbank tells it.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+struct Progress {
+    // The owner's newest message Claude has read.
+    read: u64,
+    is_working: bool,
+}
+
 // A proposal as the owner reads it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Proposal {
@@ -332,6 +340,14 @@ fn read_messages(json: &str) -> Option<Vec<Message>> {
         })
     };
     Some(items(json, &["messages"]).filter_map(read).collect())
+}
+
+// A werkbank that does not tell it leaves what was said as sent.
+fn read_progress(json: &str) -> Progress {
+    Progress {
+        read: number_at(json, &["claude", "read"]).unwrap_or(0),
+        is_working: value_at(json, &["claude", "working"]) == Some("true"),
+    }
 }
 
 fn read_proposal(json: &str) -> Option<Proposal> {

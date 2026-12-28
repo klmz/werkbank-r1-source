@@ -1,4 +1,5 @@
 use super::act::Act;
+use super::flow::Flow;
 use super::page::{GAP, Look, MARGIN, Page, Size, Stack, Tone};
 use super::{Flows, key_of};
 use crate::ai::key::Service;
@@ -8,17 +9,26 @@ use crate::domain::scene::Scan;
 use crate::domain::voice::Phase;
 use crate::gfx::Rect;
 use crate::ui::Ui;
+use crate::ui::kit::mix_colour;
+use crate::ui::screen::Screen;
 use crate::ui::screen::desk::fault_word;
 use crate::ui::screen::voice::Voice;
 use crate::ui::speech::to_phrase;
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 
 const FOOT: i32 = 56;
 const TALK: i32 = 152;
 const PAD: i32 = 14;
 const RADIUS: i32 = 6;
 const SEND: i32 = 84;
+// How far what is said stays from the other side's edge.
+const ASIDE: i32 = 40;
+// How much of the light is in the ground of what the owner said.
+const OWN_TINT: f32 = 0.24;
+// How long each dot is lit while Claude works.
+const WORKING_STEP_NS: u64 = 400_000_000;
 // The lines of what is typed that show.
 const TYPED_LINES: usize = 3;
 
@@ -107,30 +117,32 @@ impl Ui {
             let words = if is_read { "Hold anywhere and talk." } else { "Asking werkbank." };
             stack.notice(if is_read { "Nothing said yet" } else { "One moment" }, words);
         }
+        let mut last = None;
         for saying in &sayings {
             let state = match saying.state {
                 SayingState::There => None,
                 SayingState::UnderWay => Some(("Sending\u{2026}", roles.text_dim)),
+                SayingState::Sent => Some(("Sent", roles.text_dim)),
+                SayingState::Read => Some(("Read by Claude", roles.glow)),
                 SayingState::Failed => Some(("Not sent", roles.alert)),
             };
-            if saying.is_mine {
-                let flow = flows.lay(&self.ruler, saying.text, stack.width - 48 - 2 * PAD);
-                let (width, height) = (flow.width + 2 * PAD, flow.height + 2 * (PAD - 4));
-                let x = stack.left + stack.width - width;
-                let ground = Look::Plate { colour: roles.surface(), radius: RADIUS };
-                stack.add(Rect::new(x, stack.y, width, height), ground, None);
-                let words = Rect::new(x + PAD, stack.y + PAD - 4, flow.width, flow.height);
-                stack.add(words, Look::Flow { flow, colour: roles.text }, None);
-                stack.y += height;
-            } else {
-                stack.flow(flows.lay(&self.ruler, saying.text, stack.width), roles.text);
+            // Who speaks is told once for all they say in a row.
+            if !saying.is_mine && last != Some(saying.from) {
+                stack.line((stack.left, stack.y), stack.width, Size::Small, saying.from, roles.mark);
+                stack.y += 28;
             }
+            last = (!saying.is_mine).then_some(saying.from);
+            let flow = flows.lay(&self.ruler, saying.text, stack.width - ASIDE - 2 * PAD);
+            self.add_bubble(&mut stack, flow, saying.is_mine);
             if let Some((word, colour)) = state {
                 let left = stack.left + stack.width - self.ruler.prose.text_width(word);
                 stack.line((left, stack.y + 4), stack.width, Size::Small, word, colour);
                 stack.y += 28;
             }
             stack.y += 18;
+        }
+        if book.is_claude_working() {
+            self.add_working(&mut stack, now_ns);
         }
         if let Some(fault) = self.desk_fault() {
             stack.text(Size::Small, &fault, roles.alert);
@@ -145,6 +157,42 @@ impl Ui {
         };
         let page = self.to_page(key_of("thread", &[&format!("{:?}", book.thread())]), stack, Some(foot));
         Page { is_from_foot: page.height > page.foot - page.top, ..page }
+    }
+
+    // What the owner said stands at the right on its own colour, what they are told at the left.
+    fn add_bubble(&self, stack: &mut Stack<'_>, flow: Arc<Flow>, is_mine: bool) {
+        let roles = self.roles;
+        let (width, height) = (flow.width + 2 * PAD, flow.height + 2 * (PAD - 4));
+        let x = stack.left + if is_mine { stack.width - width } else { 0 };
+        let colour = if is_mine { mix_colour(roles.surface(), roles.glow, OWN_TINT) } else { roles.surface() };
+        stack.add(Rect::new(x, stack.y, width, height), Look::Plate { colour, radius: RADIUS }, None);
+        let words = Rect::new(x + PAD, stack.y + PAD - 4, flow.width, flow.height);
+        stack.add(words, Look::Flow { flow, colour: roles.text }, None);
+        stack.y += height;
+    }
+
+    // Three dots, lit one after another, while Claude works on an answer.
+    fn add_working(&self, stack: &mut Stack<'_>, now_ns: u64) {
+        const DOTS: i32 = 3;
+        const DOT: i32 = 10;
+        const STEP: i32 = 18;
+        const HEIGHT: i32 = 28;
+        let roles = self.roles;
+        let lit = (now_ns / WORKING_STEP_NS % DOTS as u64) as i32;
+        for at in 0..DOTS {
+            let colour = if at == lit { roles.mark } else { roles.rule };
+            let area = Rect::new(stack.left + at * STEP, stack.y + (HEIGHT - DOT) / 2, DOT, DOT);
+            stack.add(area, Look::Plate { colour, radius: DOT / 2 }, None);
+        }
+        let left = stack.left + DOTS * STEP + 6;
+        stack.line((left, stack.y), stack.width, Size::Small, "Claude is working\u{2026}", roles.mark);
+        stack.y += HEIGHT + 18;
+    }
+
+    /// When the dots of Claude's work next change, while they show.
+    pub(super) fn working_due(&self) -> Option<u64> {
+        let does_show = self.screen == Some(Screen::DeskPage) && !self.is_dark && self.desk.book.is_claude_working();
+        does_show.then(|| (self.ticking.tick_ns / WORKING_STEP_NS + 1) * WORKING_STEP_NS)
     }
 
     // What a hold does here, or what became of the last one.

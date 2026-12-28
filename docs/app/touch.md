@@ -33,6 +33,8 @@ Both lists span all projects (`Place::Everything`): the device asks for the proj
 
 A proposal is approved by a tap on `Approve` or a swipe to the left, then the PIN; the list comes back once werkbank took it.
 
+What the owner said in a chat stands at the right on a ground of its own colour, what they are told at the left under the name of who says it. Under each message of the owner's since the last answer stands how far it came: `Sending…`, `Sent` once werkbank has it, `Read by Claude`, or `Not sent`. While Claude works on an answer three dots go round under the last message (`Book::is_claude_working`).
+
 In a chat a finger held anywhere, or the button, records; letting go sends, and sliding up 120 px before that throws it away. A tap on the line at the foot raises the keys. There is no muting here. Without a Gemini key the foot says so, and the hold opens the scanner for it.
 
 ## Cards

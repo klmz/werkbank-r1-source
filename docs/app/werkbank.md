@@ -25,6 +25,8 @@ The device asks for what shows, and for nothing else (`State::want`): a thread e
 
 A hold on a thread's page records, and what was said goes to that thread as the button is let go, whatever shows by then. A click raises the keys instead. A message that did not reach werkbank stays on the page as `You, not sent`; nothing is sent twice by itself.
 
+With a thread's messages werkbank tells how far Claude is, as `"claude":{"read":SEQ,"working":BOOL}`: the owner's newest message Claude has read, and whether it works on an answer (`Progress`). A werkbank that does not tell it leaves the owner's messages at `Sent`.
+
 Gemini writes the recording down as it does everywhere on the device ([Services](services.md#gemini)), with the owner's key; without one the bar says `NO GEMINI KEY`. It is booked with the conversation on the cost screen.
 
 ## Approving

@@ -1,6 +1,6 @@
 use super::{
-    Access, Ask, Contents, Fault, Message, Pairing, Place, Project, Proposal, Standing, read_contents, read_messages,
-    read_projects, read_proposal,
+    Access, Ask, Contents, Fault, Message, Pairing, Place, Progress, Project, Proposal, Standing, read_contents,
+    read_messages, read_progress, read_projects, read_proposal,
 };
 use crate::net::call::Call;
 use alloc::collections::VecDeque;
@@ -64,7 +64,7 @@ pub(super) enum Content {
     Projects(Vec<Project>),
     Project(Contents),
     // The messages newer than those told before; all of them where `is_whole`.
-    Messages { is_whole: bool, messages: Vec<Message> },
+    Messages { is_whole: bool, messages: Vec<Message>, progress: Progress },
     Proposal(Proposal),
 }
 
@@ -75,7 +75,10 @@ impl Look {
         let content = match &self.place {
             Place::Projects | Place::Everything => Content::Projects(read_projects(text(0)?)?),
             Place::Project(_) => Content::Project(read_contents(text(0)?, text(1)?)?),
-            Place::Thread { .. } => Content::Messages { is_whole: false, messages: read_messages(text(0)?)? },
+            Place::Thread { .. } => {
+                let (messages, progress) = (read_messages(text(0)?)?, read_progress(text(0)?));
+                Content::Messages { is_whole: false, messages, progress }
+            }
             Place::Proposal { .. } => Content::Proposal(read_proposal(text(0)?)?),
         };
         Some(Found { place: self.place.clone(), content })
@@ -305,7 +308,7 @@ impl State {
                         _ => self.round.end(now_s),
                     }
                 }
-                if let Content::Messages { is_whole, messages } = &mut found.content {
+                if let Content::Messages { is_whole, messages, .. } = &mut found.content {
                     *is_whole = self.newest == 0;
                     self.newest = messages.iter().map(|message| message.seq).max().unwrap_or(0).max(self.newest);
                 }

@@ -116,6 +116,8 @@ pub(super) struct Front {
     // The button held in a chat, since when.
     button_ns: Option<u64>,
     armed: Option<Armed>,
+    // When the dots of Claude's work change next.
+    working_due: Option<u64>,
     choice: Option<Choice>,
     // The cards the owner put away, as they stood then.
     put_away: Vec<(String, u64)>,
@@ -149,6 +151,7 @@ impl Front {
             finger: None,
             button_ns: None,
             armed: None,
+            working_due: None,
             choice: None,
             put_away: Vec::new(),
             card: None,
@@ -341,7 +344,7 @@ impl Ui {
     pub(in crate::ui) fn front_due(&self) -> Option<u64> {
         let armed = self.front.armed.as_ref().map(|armed| armed.at_ns + ARMED_NS);
         let held = self.front.finger.as_ref().and_then(Finger::hold_due);
-        armed.into_iter().chain(held).min().filter(|_| self.is_touch())
+        armed.into_iter().chain(held).chain(self.working_due()).min().filter(|_| self.is_touch())
     }
 
     pub(in crate::ui) fn tick_front(&mut self, now_ns: u64) {
@@ -350,6 +353,10 @@ impl Ui {
             return;
         }
         if self.front.armed.take_if(|armed| now_ns >= armed.at_ns + ARMED_NS).is_some() {
+            self.motions.stir_at(now_ns);
+        }
+        let working_due = self.working_due();
+        if core::mem::replace(&mut self.front.working_due, working_due) != working_due {
             self.motions.stir_at(now_ns);
         }
         self.hold_finger(now_ns);

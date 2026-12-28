@@ -1,5 +1,5 @@
 use super::act::{Act, Choice, Column, Leaf};
-use super::page::Page;
+use super::page::{Look, MARGIN, Page, Part};
 use super::*;
 use crate::ai::key::{Kept, Report as KeyReport, Service};
 use crate::base::pixel::PixelFormat;
@@ -471,6 +471,45 @@ fn talks_to_a_chat() {
     assert!(!hand.ui.desk.page.is_typing, "a tap beside the keys puts them away");
     hand.swipe_right();
     assert_eq!((hand.ui.screen, hand.ui.front.column), (Some(Screen::Desk), Column::Chats));
+}
+
+#[test]
+fn a_chat_shows_whose_word_it_is_and_what_became_of_it() {
+    let mut hand = Hand::new();
+    hand.open_thread();
+    let say = |hand: &mut Hand, answer: &str| {
+        hand.now += 5 * SECOND;
+        let crate::domain::desk::Next::Do(Task::Look(look)) = hand.desk.next(hand.now / SECOND) else {
+            panic!("the thread is looked at")
+        };
+        hand.desk.end_look(Ok(look.read(&[answer.as_bytes().to_vec()]).unwrap()), hand.now / SECOND);
+        let _ = hand.ui.take_desk_report(hand.desk.take_report(), hand.now);
+        hand.wait(MS);
+    };
+    let has = |hand: &Hand, word: &str| {
+        hand.page().parts.iter().any(|part| matches!(&part.look, Look::Text { text, .. } if text == word))
+    };
+    let asked = r#"{"seq":1,"from":"Claude","mine":false,"text":"Hi"},{"seq":2,"from":"me","mine":true,"text":"Go"}"#;
+    say(&mut hand, &format!(r#"{{"messages":[{asked}],"claude":{{"read":0,"working":false}}}}"#));
+    assert!(has(&hand, "Sent") && has(&hand, "Claude"));
+    let is_bubble = |part: &&Part| matches!(part.look, Look::Plate { radius, .. } if radius > 0);
+    let bubbles: Vec<_> = hand.page().parts.iter().filter(is_bubble).map(|part| (part.area, &part.look)).collect();
+    let [(theirs, their_look), (own, own_look)] = bubbles[..] else { panic!("two bubbles") };
+    assert_eq!((theirs.x, own.x + own.w), (MARGIN, 480 - MARGIN), "theirs at the left, the owner's at the right");
+    assert_ne!(format!("{their_look:?}"), format!("{own_look:?}"));
+    say(&mut hand, r#"{"messages":[],"claude":{"read":2,"working":true}}"#);
+    assert!(has(&hand, "Read by Claude") && has(&hand, "Claude is working\u{2026}") && !has(&hand, "Sent"));
+    let dots = |hand: &Hand| format!("{:?}", hand.page().parts);
+    let before = dots(&hand);
+    let due = hand.ui.front_due().expect("the dots go on");
+    hand.wait(due + MS - hand.now);
+    assert_ne!(dots(&hand), before);
+    say(
+        &mut hand,
+        r#"{"messages":[{"seq":3,"from":"Claude","mine":false,"text":"Done"}],"claude":{"read":2,"working":false}}"#,
+    );
+    assert!(!has(&hand, "Read by Claude") && !has(&hand, "Claude is working\u{2026}"));
+    assert_eq!(hand.ui.front_due(), None);
 }
 
 #[test]
