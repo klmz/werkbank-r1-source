@@ -198,6 +198,7 @@ impl Ui {
             self.note_replug(is_replugged, now_ns);
             false
         };
+        self.let_go_kept(now_ns);
         let doze_line = self.doze.as_mut().and_then(|doze| doze.take_reading(reading));
         let is_plugged_in = !self.is_awake() && was_unplugged && self.charge.is_plugged;
         (is_changed, doze_line, is_plugged_in)

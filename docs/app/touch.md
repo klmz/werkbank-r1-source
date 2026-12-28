@@ -19,7 +19,7 @@ There are no tabs, titles or back buttons: all of the screen is content, and a f
 
 A page follows the finger and goes on where it was moved 150 px or flicked, else back (`TURN_TRAVEL`, `FLICK_TRAVEL`). The way is chosen after 12 px (`SLOP`) and kept until the finger lifts. What cannot be undone takes a second tap within five seconds and says so on its line (`ARMED_NS`).
 
-The wheel scrolls. A press of the button turns the screen off; held, it talks on Home, where a chat is open or a computer is paired on its page, and leads to Chats from anywhere else.
+The wheel scrolls. A press of the button turns the screen off, which leaves a computer connected for a while ([Keyboard](keyboard.md#with-the-screen-off)); held, it talks on Home, where a chat is open or a computer is paired on its page, and leads to Chats from anywhere else.
 
 ## Home
 

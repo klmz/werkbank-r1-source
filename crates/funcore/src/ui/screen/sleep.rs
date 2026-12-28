@@ -48,15 +48,19 @@ impl Ui {
         let wake_line = doze.map(|doze| doze.to_wake_line(now_ns));
         (self.used_at, self.input_at) = (Some(now_ns), Some(now_ns));
         (self.is_dark, self.is_touch_swallowed) = (false, false);
+        let is_kept = self.computer.kept_until_ns.take().is_some();
         self.wake_front();
         if is_for_cable {
             self.robot.rouse(now_ns);
         } else {
             self.robot.wake(now_ns);
-            if was_left {
+            if was_left && !is_kept {
                 self.return_to_start(now_ns);
             }
             self.press_waking(true, now_ns);
+            if is_kept {
+                self.press_kept(now_ns);
+            }
         }
         wake_line
     }
@@ -110,6 +114,7 @@ impl Ui {
     }
 
     pub(crate) fn fall_asleep(&mut self, now_ns: u64) -> Action {
+        self.keep_computer(now_ns);
         self.doze = Some(Doze::new(self.is_button_down, self.charge.is_plugged, now_ns));
         self.let_go(now_ns);
         self.let_go_staged();

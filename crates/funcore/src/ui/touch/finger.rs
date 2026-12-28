@@ -137,10 +137,7 @@ impl Ui {
             }
             Event::TouchUp => self.lift_front_finger(now_ns),
             Event::PttDown => {
-                self.front.button_ns = Some(now_ns);
-                if self.does_front_hear() && !self.is_speech_keyless() {
-                    self.begin_front_talk();
-                }
+                self.press_front(now_ns);
                 None
             }
             Event::PttUp => self.front.button_ns.take().and_then(|start_ns| {
@@ -157,7 +154,22 @@ impl Ui {
         action
     }
 
-    // The button let go: a hold talks where somebody listens and leads to them elsewhere, a press turns the screen off.
+    fn press_front(&mut self, now_ns: u64) {
+        (self.front.button_ns, self.front.is_waking) = (Some(now_ns), false);
+        if self.does_front_hear() && !self.is_speech_keyless() {
+            self.begin_front_talk();
+        }
+    }
+
+    // The press that lights the screen again before a computer that was kept talks to it where it is held.
+    pub(in crate::ui) fn press_kept(&mut self, now_ns: u64) {
+        if self.is_button_down && !self.safe.is_shut {
+            self.press_front(now_ns);
+            self.front.is_waking = true;
+        }
+    }
+
+    // The button let go: a hold talks where somebody listens and leads to them elsewhere, a press turns the screen off, but for the one that lit it.
     fn end_button(&mut self, is_held: bool, now_ns: u64) -> Option<Action> {
         // Any press ends what is said without a hold.
         if self.computer.is_hands_free {
@@ -167,7 +179,7 @@ impl Ui {
         let was_talking = self.is_front_talking();
         self.end_talk(is_held);
         if !is_held {
-            return Some(self.fall_asleep(now_ns));
+            return (!self.front.is_waking).then(|| self.fall_asleep(now_ns));
         }
         if !was_talking && self.front.sheet.is_none() {
             if self.does_front_hear() {

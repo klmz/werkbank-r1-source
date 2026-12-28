@@ -17,6 +17,13 @@ Gemini writes the words down, as in a chat ([Services](services.md)). Words that
 
 `Pairing and keys` in the settings holds the `Keyboard layout` and `Forget the computer`, which takes a second tap.
 
+## With the screen off
+
+Where a computer is connected or pairs as the screen goes off on the page, by itself, the button or a swipe, it is kept for 30 minutes (`KEPT_NS`): the device sleeps but does not suspend, as the keyboard's part is not off (`Ui::is_keyboard_wanted`). It ends sooner where the computer leaves. The button lights the screen on the page again; held from the dark, it records from the press (`Ui::press_kept`), and let go at once it does no more than light the screen.
+
+Kept, the processor stays up. The nearest state measured draws 50 mA, with the panel lit up but its light off ([Power](../hardware/power.md#draw)): so about 25 mAh for the whole 30 minutes, 2.5 % of a 1000 mAh cell, against 1.8 mAh suspended. The blanked panel lowers it and the chip's connection raises it, neither measured.
+Not: the computer kept through a suspend, which the chip may be able to and nobody has tried on the R1.
+
 ## Layout
 
 A keyboard sends which key goes down, and the computer decides what that key writes, so the device must know the layout the computer reads by (`Layout`): `US`, or `US International`, where quotes, the grave accent, the tilde and the circumflex wait for the next key and get a space after them. Letters with a mark are typed with it on `US International` and without it on `US`. Typographic quotes and dashes become plain ones.
@@ -27,7 +34,7 @@ The device can neither show nor take a number for the computer to compare, so pa
 
 - It pairs only for two minutes after the owner asked (`PAIRING_NS`), and with one computer. A new pairing needs the old one forgotten.
 - A computer it is not paired with is disconnected, and what is typed goes only over an encrypted connection to the paired one.
-- The chip is on only while the page shows and the device is awake.
+- The chip is on only while the page shows, and behind a dark screen as below.
 
 The pairing's keys lie in `.r1metal/keyboard/bond`, the layout in `.r1metal/keyboard/layout`. After `Forget the computer`, `Rabbit R1` has to be removed in the computer's Bluetooth settings too before it pairs again.
 

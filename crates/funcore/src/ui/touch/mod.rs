@@ -115,6 +115,8 @@ pub(super) struct Front {
     finger: Option<Finger>,
     // The button held in a chat, since when.
     button_ns: Option<u64>,
+    // Whether that press lit the screen.
+    is_waking: bool,
     armed: Option<Armed>,
     // When the dots of Claude's work change next.
     working_due: Option<u64>,
@@ -150,6 +152,7 @@ impl Front {
             glide: Clock::new(),
             finger: None,
             button_ns: None,
+            is_waking: false,
             armed: None,
             working_due: None,
             choice: None,

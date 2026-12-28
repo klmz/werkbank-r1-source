@@ -1,4 +1,5 @@
 use super::voice::{Voice, VoiceId};
+use crate::base::time::NANOS_PER_SECOND;
 use crate::domain::dictation::Said;
 use crate::domain::keyboard::{Order, Report, Stage, Standing};
 use crate::domain::voice::Bid;
@@ -11,6 +12,8 @@ use alloc::vec::Vec;
 
 // What opens the form for feedback in HOFSTAD, the owner's game.
 const FEEDBACK: Key = Key::Letter('b');
+// How long the computer is kept behind a dark screen, which holds the device from its suspend.
+pub(in crate::ui) const KEPT_NS: u64 = 30 * 60 * NANOS_PER_SECOND;
 
 /// The computer the device is a keyboard of, and what is said for it.
 #[derive(Default)]
@@ -27,6 +30,8 @@ pub(crate) struct Computer {
     pub(in crate::ui) is_untyped: bool,
     // What was typed last ended in the middle of a text.
     is_within_text: bool,
+    // Asleep, until when the computer is kept; none where it is not.
+    pub(in crate::ui) kept_until_ns: Option<u64>,
 }
 
 impl Ui {
@@ -38,14 +43,27 @@ impl Ui {
         self.computer.standing.is_some_and(|standing| standing.is_paired)
     }
 
-    /// True while the computer's page shows, or what was opened over it: the keyboard is on for as long.
+    /// True while the computer's page shows, or what was opened over it, and behind a dark screen as long as the computer is kept.
     pub fn is_keyboard_wanted(&self) -> bool {
-        self.is_awake() && self.is_touch() && self.front_column() == Column::Computer
+        let is_up = self.is_awake() || self.computer.kept_until_ns.is_some();
+        is_up && self.is_touch() && self.front_column() == Column::Computer
+    }
+
+    // Keeps the computer through a sleep that begins, where one is there or pairs.
+    pub(in crate::ui) fn keep_computer(&mut self, now_ns: u64) {
+        self.computer.kept_until_ns = Some(now_ns + KEPT_NS);
+        self.let_go_kept(now_ns);
+    }
+
+    // Lets the computer go behind a dark screen once its time is over or it left.
+    pub(in crate::ui) fn let_go_kept(&mut self, now_ns: u64) {
+        let is_there = matches!(self.computer_stage(), Stage::Ready | Stage::Greeting | Stage::Pairing);
+        self.computer.kept_until_ns = self.computer.kept_until_ns.filter(|until_ns| is_there && now_ns < *until_ns);
     }
 
     /// True while something may be said for the computer.
     pub fn is_dictation_wanted(&self) -> bool {
-        self.is_keyboard_wanted() && self.is_computer_paired()
+        self.is_awake() && self.is_keyboard_wanted() && self.is_computer_paired()
     }
 
     /// What the page asked of the keyboard since this was last asked.

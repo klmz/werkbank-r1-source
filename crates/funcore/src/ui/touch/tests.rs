@@ -16,6 +16,7 @@ use crate::hw::bluetooth::keys::{Key as BluetoothKey, Layout};
 use crate::hw::power::Power;
 use crate::input::Event;
 use crate::ui::screen::action::Action;
+use crate::ui::screen::computer::KEPT_NS;
 use crate::ui::{FrameKind, Surface};
 use alloc::boxed::Box;
 use alloc::{format, vec};
@@ -763,6 +764,41 @@ fn the_button_ends_feedback() {
     hand.swipe_right();
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Drop], "leaving the page takes it back");
     assert!(!hand.ui.is_keyboard_wanted());
+}
+
+#[test]
+fn a_dark_screen_keeps_the_computer() {
+    let mut hand = Hand::new();
+    hand.open_computer();
+    hand.stand(Stage::Waiting, true);
+    assert_eq!(hand.press(50 * MS), Some(Action::Sleep));
+    assert!(!hand.ui.is_keyboard_wanted(), "no computer is there to keep");
+    hand.ui.note_wake(hand.now, false);
+    hand.stand(Stage::Ready, true);
+    assert_eq!(hand.press(50 * MS), Some(Action::Sleep));
+    assert!(hand.ui.is_keyboard_wanted() && !hand.ui.is_dictation_wanted());
+    hand.now += KEPT_NS - SECOND;
+    hand.ui.let_go_kept(hand.now);
+    hand.ui.take_dictation_bids();
+    assert_eq!(hand.ui.handle(Event::PttDown, hand.now), Some(Action::Wake));
+    hand.ui.note_wake(hand.now, false);
+    assert_eq!(hand.ui.front.column, Column::Computer, "it wakes where it was left, however long ago");
+    hand.now += 50 * MS;
+    assert_eq!(hand.ui.handle(Event::PttUp, hand.now), None, "a short press lights the screen and no more");
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Drop]);
+    assert_eq!(hand.press(50 * MS), Some(Action::Sleep));
+    hand.ui.take_dictation_bids();
+    hand.ui.handle(Event::PttDown, hand.now);
+    hand.ui.note_wake(hand.now, false);
+    hand.now += SECOND;
+    hand.ui.handle(Event::PttUp, hand.now);
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send], "held it talks at once");
+    assert_eq!(hand.press(50 * MS), Some(Action::Sleep));
+    hand.now += KEPT_NS;
+    hand.ui.let_go_kept(hand.now);
+    assert!(!hand.ui.is_keyboard_wanted(), "the time is over");
+    hand.ui.note_wake(hand.now, false);
+    assert_ne!(hand.ui.front.column, Column::Computer);
 }
 
 #[test]
