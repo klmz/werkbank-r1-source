@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 
 pub(super) const MARGIN: i32 = 20;
 pub(super) const GAP: i32 = 12;
-pub(super) const ROW: i32 = 72;
+const ROW: i32 = 72;
 pub(super) const BUTTON: i32 = 76;
 pub(super) const LABEL: i32 = 50;
 const STAR: i32 = 28;
@@ -57,7 +57,7 @@ impl Size {
     }
 }
 
-pub(super) const fn font(ruler: &Ruler, size: Size) -> &Font {
+const fn font(ruler: &Ruler, size: Size) -> &Font {
     match size {
         Size::Title | Size::Figure => &ruler.title,
         Size::Strong => &ruler.prose_heading,

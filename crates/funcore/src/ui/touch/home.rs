@@ -97,7 +97,7 @@ impl Ui {
     }
 
     // How to reach Home Assistant, while it is not known.
-    pub(super) fn add_house_setup(&self, stack: &mut Stack<'_>) {
+    fn add_house_setup(&self, stack: &mut Stack<'_>) {
         stack.button("Scan the code", Tone::Strong, Some(Act::Scan(Scan::House)));
         stack.button("Type the address", Tone::Plain, Some(Act::Address));
     }

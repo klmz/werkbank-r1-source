@@ -10,10 +10,10 @@ use crate::ui::screen::Screen;
 /// How deep a page lies: the columns, what they lead to, and over them what is pulled down from the top.
 pub(super) const COLUMNS: u8 = 0;
 pub(super) const PAGE: u8 = 1;
-pub(super) const PIN: u8 = 2;
+const PIN: u8 = 2;
 pub(super) const SHADE: u8 = 3;
-pub(super) const LEAF: u8 = 4;
-pub(super) const DEEPEST: u8 = 5;
+const LEAF: u8 = 4;
+const DEEPEST: u8 = 5;
 
 /// Which page moves, and where from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -669,7 +669,7 @@ impl Ui {
     }
 
     // Goes back from a page to the one under it.
-    pub(super) fn front_back(&mut self, now_ns: u64) {
+    fn front_back(&mut self, now_ns: u64) {
         match self.screen {
             Some(Screen::Remote) => drop(self.remote.panel.back()),
             Some(Screen::DeskPage) => {
