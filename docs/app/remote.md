@@ -14,6 +14,14 @@ While `REMOTE` shows and the device is awake, the `remote` thread has a WebSocke
 
 What was last told stands while the next conversation begins. A click on a tile meanwhile waits for it, 10 s at the most, as what the click does hangs on the state. The bar says `CONNECTING`, why a conversation failed in the words of `HOUSE`, or `NOT DONE` where Home Assistant refused what a click asked.
 
+## What is said
+
+Home of the [Touch](touch.md) interface takes commands said. Gemini writes the words down (`Subject::House`), and one message, `assist_pipeline/run` from `intent` to `intent`, hands them to Home Assistant's own assistant (`Order::Say`), which knows the house and does it. The device itself knows no command. What the assistant may touch is what Home Assistant exposes to it.
+
+The pipeline is the first whose name says it is made for the device, by the same rule as a dashboard's, `R1` for one; without one it is the one Home Assistant prefers. One with a language model as its conversation agent understands free speech in any language; Home Assistant's built-in agent knows fixed sentences in one.
+
+Commands go one after another, each in the same talk as the one before, so that "and the other one" is understood while the connection lasts. Each is given 30 s (`RUN_S`) and gets one answer: the assistant's words, or that Home Assistant was not reached. One that could not be sent is not sent later.
+
 ## What shows
 
 `Plan::read` takes every card apart, sections, stacks, grids and conditional cards too, and makes a tile of each that names an entity or has a tap action: tile, button, entity, light, thermostat, entities and most custom cards. Headings and cards' titles stand over the tiles that follow. Left out are cards without either, such as text, maps, graphs and pictures, names that are templates, and all past 300 tiles. `visibility` and conditional cards are followed for conditions on states and numbers; one the device cannot tell shows its tile.

@@ -3,9 +3,11 @@ use crate::log;
 use crate::sound::Memo;
 use crate::sync::Board;
 use crate::sys;
-use crate::wifi::radio::NetworkDown;
+use crate::wifi::radio::{Hold as NetworkHold, NetworkDown};
 use r1_funcore::ai::fault::Fault;
 use r1_funcore::ai::transcript::{self, Subject};
+use r1_funcore::domain::cause::Cause;
+use r1_funcore::domain::dictation::Dictation;
 use r1_funcore::domain::voice::{self, Action, Bid, Hold, Phase, Query, Step, Voice};
 use r1_funcore::storage::SaveFault;
 use std::ffi::CStr;
@@ -41,6 +43,25 @@ pub struct Shared<J: Worker> {
     pub board: Board<Voice<J::State>>,
     pub account: Account,
     pub job: J,
+}
+
+impl<J: Worker<State = Dictation>> Shared<J> {
+    /// Has each recording written down, for a job that does no more with what is said.
+    pub fn dictate(&self, inputs: Vec<Query>, hold: Option<&NetworkHold>, subject: Subject, unwritten: &str) {
+        for query in inputs {
+            let Some(hold) = hold else { return };
+            match self.write_down(query, hold.down(), (subject, &[]), unwritten) {
+                Ok(words) if words.is_empty() => self.set_phase(Phase::Failed(Cause::NotHeard)),
+                Ok(words) => {
+                    let mut state = self.board.lock();
+                    state.job.take_words(words);
+                    state.set_phase(Phase::Idle);
+                }
+                Err(fault) => self.fail(&fault),
+            }
+        }
+        self.board.raise();
+    }
 }
 
 impl<J: Worker> Shared<J> {

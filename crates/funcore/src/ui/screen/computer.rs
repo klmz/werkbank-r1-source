@@ -1,5 +1,6 @@
 use super::voice::{Voice, VoiceId};
-use crate::domain::keyboard::{Order, Report, Said, Stage, Standing};
+use crate::domain::dictation::Said;
+use crate::domain::keyboard::{Order, Report, Stage, Standing};
 use crate::domain::voice::Bid;
 use crate::hw::bluetooth::keys::Key;
 use crate::ui::Ui;

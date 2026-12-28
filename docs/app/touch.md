@@ -19,11 +19,13 @@ There are no tabs, titles or back buttons: all of the screen is content, and a f
 
 A page follows the finger and goes on where it was moved 150 px or flicked, else back (`TURN_TRAVEL`, `FLICK_TRAVEL`). The way is chosen after 12 px (`SLOP`) and kept until the finger lifts. What cannot be undone takes a second tap within five seconds and says so on its line (`ARMED_NS`).
 
-The wheel scrolls. A press of the button turns the screen off; held, it talks where a chat is open or a computer is paired on its page, and leads to Chats from anywhere else.
+The wheel scrolls. A press of the button turns the screen off; held, it talks on Home, where a chat is open or a computer is paired on its page, and leads to Chats from anywhere else.
 
 ## Home
 
 The dashboard's main views stand one under another (`Panel::rooms`), each tile a row; a view only a tile opens is a page of its own. A tap does what the tile does in Home Assistant. A finger that rests 240 ms on a row with a value and is then drawn sideways sets it (`HOLD_NS`), the row filling as far as the value goes; a quicker one changes column.
+
+A finger held on the line at the foot, or anywhere no tile stands, or the side button held, records what Home Assistant is to do (`Ui::does_house_hear`); sliding up throws it away, as in a chat. The foot then shows what was understood, and for ten seconds what Home Assistant's assistant answered ([Remote](remote.md#what-is-said)). The device may be put to sleep at once: it stays connected until the answer is there.
 
 ## Proposals and chats
 

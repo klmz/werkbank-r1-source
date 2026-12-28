@@ -277,10 +277,11 @@ pub(in crate::ui) enum VoiceId {
     Rundowns,
     Desk,
     Computer,
+    House,
 }
 
 impl VoiceId {
-    const ALL: [VoiceId; 8] = [
+    const ALL: [VoiceId; 9] = [
         VoiceId::Chat,
         VoiceId::Pokedex,
         VoiceId::Signal,
@@ -289,6 +290,7 @@ impl VoiceId {
         VoiceId::Rundowns,
         VoiceId::Desk,
         VoiceId::Computer,
+        VoiceId::House,
     ];
 
     // The voice of a screen that has one.
@@ -309,7 +311,9 @@ impl VoiceId {
     // A voice whose screen a press out of a sleep leaves to talk to the robot: a job's of its own, not the robot's or a list's.
     const fn is_left_waking(self) -> bool {
         match self {
-            VoiceId::Pokedex | VoiceId::Signal | VoiceId::Web | VoiceId::Desk | VoiceId::Computer => true,
+            VoiceId::Pokedex | VoiceId::Signal | VoiceId::Web | VoiceId::Desk | VoiceId::Computer | VoiceId::House => {
+                true
+            }
             VoiceId::Chat | VoiceId::Bell | VoiceId::Rundowns => false,
         }
     }
@@ -326,6 +330,7 @@ impl Ui {
             VoiceId::Rundowns => &self.rundowns.request.voice,
             VoiceId::Desk => &self.desk.page.voice,
             VoiceId::Computer => &self.computer.voice,
+            VoiceId::House => &self.remote.speech.voice,
         }
     }
 
@@ -339,6 +344,7 @@ impl Ui {
             VoiceId::Rundowns => &mut self.rundowns.request.voice,
             VoiceId::Desk => &mut self.desk.page.voice,
             VoiceId::Computer => &mut self.computer.voice,
+            VoiceId::House => &mut self.remote.speech.voice,
         }
     }
 
@@ -353,10 +359,11 @@ impl Ui {
             VoiceId::Rundowns => self.does_rundown_list_show(),
             VoiceId::Desk => self.does_paged_show(PageId::Desk),
             VoiceId::Computer => self.screen == Some(Screen::Computer),
+            VoiceId::House => self.does_house_hear(),
         }
     }
 
-    pub(crate) fn voices(&self) -> [(&Voice, bool); 8] {
+    pub(crate) fn voices(&self) -> [(&Voice, bool); 9] {
         VoiceId::ALL.map(|id| (self.voice(id), self.does_voice_show(id)))
     }
 
@@ -647,8 +654,8 @@ impl Ui {
             VoiceId::Web => !self.web.is_typing,
             VoiceId::Bell | VoiceId::Rundowns => true,
             VoiceId::Desk => self.does_desk_hear(),
-            // Its page is the finger's alone.
-            VoiceId::Computer => false,
+            // Their pages are the finger's alone.
+            VoiceId::Computer | VoiceId::House => false,
         }
     }
 
@@ -665,7 +672,7 @@ impl Ui {
             VoiceId::Bell => self.overhear_request(RequestList::Bell),
             VoiceId::Rundowns => self.overhear_request(RequestList::Rundowns),
             VoiceId::Desk => self.desk.page.bids.push(Bid::Overhear),
-            VoiceId::Computer => {}
+            VoiceId::Computer | VoiceId::House => {}
         }
     }
 
@@ -714,7 +721,7 @@ impl Ui {
                 self.enter_rail_screen();
                 self.press_request(RequestList::Rundowns);
             }
-            VoiceId::Computer => {}
+            VoiceId::Computer | VoiceId::House => {}
             VoiceId::Desk => {
                 self.enter_rail_screen();
                 if is_heard {
@@ -767,7 +774,7 @@ impl Ui {
             VoiceId::Bell => self.drop_request_press(RequestList::Bell),
             VoiceId::Rundowns => self.drop_request_press(RequestList::Rundowns),
             VoiceId::Desk => self.desk.page.bids.push(Bid::Drop),
-            VoiceId::Computer => {}
+            VoiceId::Computer | VoiceId::House => {}
         }
     }
 }

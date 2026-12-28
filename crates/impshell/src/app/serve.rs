@@ -174,6 +174,10 @@ impl App {
                 let said = self.parts.dictation.latest();
                 self.cycle.note_change(self.ui.take_dictation(said, now));
             }
+            Source::Speech => {
+                let said = self.parts.speech.latest();
+                self.cycle.note_change(self.ui.take_house_said(said, now));
+            }
             Source::HouseAlarm => {
                 self.house_alarm.acknowledge();
                 self.house_at.forget();

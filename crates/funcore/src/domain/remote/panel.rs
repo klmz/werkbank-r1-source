@@ -3,6 +3,7 @@ use super::control::{Call, Dial, Knob, is_at_work, to_press, to_word};
 use super::entity::{Change, Entities, Entity, to_words};
 use super::plan::{Plan, Sheet, Spec, Tap};
 use super::state::{Link, Order, Report};
+use super::talk::Answer;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -128,9 +129,9 @@ impl Panel {
         };
     }
 
-    /// Takes what the thread reports; how the conversation stands, where that is news, and whether something asked was not done.
-    pub(crate) fn take(&mut self, report: Report) -> (Option<Link>, bool) {
-        let Report { boards, choice, plan, changes, link, is_refused } = report;
+    /// Takes what the thread reports; how the conversation stands, where that is news, whether something asked was not done, and the answers to what was said.
+    pub(crate) fn take(&mut self, report: Report) -> (Option<Link>, bool, Vec<Answer>) {
+        let Report { boards, choice, plan, changes, link, is_refused, answers } = report;
         if let Some(choice) = choice {
             self.take_choice(choice);
         }
@@ -143,7 +144,7 @@ impl Panel {
         if !changes.is_empty() {
             self.take_changes(changes);
         }
-        (link, is_refused)
+        (link, is_refused, answers)
     }
 
     // Takes the dashboards there are; none are chosen from until they are known.

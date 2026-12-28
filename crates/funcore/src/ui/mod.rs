@@ -751,6 +751,7 @@ impl Ui {
         self.web.let_go();
         self.desk.page.let_go();
         self.let_go_computer();
+        self.end_house_talk(false);
         for list in RequestList::ALL {
             self.let_go_request(list);
         }
@@ -771,6 +772,7 @@ impl Ui {
         }
         self.leave_conversation();
         self.let_go_computer();
+        self.end_house_talk(false);
     }
 
     /// Takes how the device is in a network now, if it is; true if the screen changed.

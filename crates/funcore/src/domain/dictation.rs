@@ -1,28 +1,30 @@
-use crate::domain::voice::{Job, Keep, Phase, Query};
+//! What is said to be written down and no more: the words then go to the computer the device types on, or to Home Assistant.
+
+use super::voice::{Job, Keep, Phase, Query};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::convert::Infallible;
 
-/// What the job of what is said for the computer reports: how it stands, and the words written down.
+/// What such a job reports: how it stands, and the words written down.
 pub struct Said {
     pub(crate) phase: Phase,
     pub(crate) words: Vec<String>,
 }
 
-/// The job that has what is said for the computer written down.
+/// The job that has what is said written down.
 #[derive(Default)]
-pub struct Talk {
+pub struct Dictation {
     words: Vec<String>,
 }
 
-impl Talk {
+impl Dictation {
     /// Takes the words of what was said, for the main loop.
     pub fn take_words(&mut self, words: String) {
         self.words.push(words);
     }
 }
 
-impl Job for Talk {
+impl Job for Dictation {
     type Input = Query;
     type Chore = Infallible;
     type Report = Said;

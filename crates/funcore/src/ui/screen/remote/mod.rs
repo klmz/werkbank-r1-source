@@ -1,4 +1,5 @@
 pub(in crate::ui) mod icons;
+mod speech;
 
 use super::bar::BarWords;
 use super::house::fault_word;
@@ -57,6 +58,7 @@ pub(crate) struct Remote {
     // A click made before Home Assistant was reached.
     pub(in crate::ui) waiting: Option<(Row, u64)>,
     pub(in crate::ui) orders: Vec<Order>,
+    pub(in crate::ui) speech: speech::Speech,
     pub(crate) list: Grid,
 }
 
@@ -69,6 +71,7 @@ impl Remote {
             turning: None,
             waiting: None,
             orders: Vec::new(),
+            speech: speech::Speech::default(),
             list: Grid::empty(),
         }
     }
@@ -113,11 +116,11 @@ fn to_item(line: Line, is_armed: bool) -> Item {
 }
 
 impl Ui {
-    /// True while Home Assistant's dashboard shows and the device is awake, so that nothing is asked unseen.
+    /// True while Home Assistant's dashboard shows and the device is awake, so that nothing is asked unseen, and until what was said there is done.
     pub fn is_remote_wanted(&self) -> bool {
         // The page for the finger stands a swipe away from every other.
         let does_show = self.screen == Some(Screen::Remote) || self.does_front_show();
-        self.is_awake() && self.is_house_ready() && does_show
+        self.is_house_ready() && (self.is_awake() && does_show || self.remote.speech.is_under_way())
     }
 
     /// What the owner did on the dashboard since this was last asked.
@@ -129,10 +132,11 @@ impl Ui {
     #[must_use]
     pub fn take_remote_report(&mut self, report: Report, now_ns: u64) -> bool {
         let anchor = self.remote_row();
-        let (link, is_refused) = self.remote.panel.take(report);
+        let (link, is_refused, answers) = self.remote.panel.take(report);
         if let Some(link) = link {
             self.remote.link = link;
         }
+        self.take_house_answers(answers, now_ns);
         if is_refused {
             (self.remote.is_refused, self.remote.waiting) = (true, None);
             self.react(Reaction::Shake, now_ns);
@@ -273,10 +277,11 @@ impl Ui {
     pub(in crate::ui) fn remote_due(&self) -> Option<u64> {
         let turning = self.remote.turning.map(|(Turning::Until(due) | Turning::Settles(due))| due);
         let waiting = self.remote.waiting.map(|(_, at_ns)| at_ns + WAIT_NS);
-        [turning, waiting, self.remote_touch_due()].into_iter().flatten().min()
+        [turning, waiting, self.remote.speech.due(), self.remote_touch_due()].into_iter().flatten().min()
     }
 
     pub(in crate::ui) fn tick_remote(&mut self, now_ns: u64) {
+        self.tick_house_answer(now_ns);
         match self.remote.turning {
             Some(Turning::Until(_)) if self.screen != Some(Screen::Remote) => self.end_remote_turn(),
             Some(Turning::Until(due)) if now_ns >= due => self.settle_remote_turn(now_ns),

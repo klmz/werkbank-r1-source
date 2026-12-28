@@ -40,6 +40,8 @@ pub enum Subject {
     Desk,
     // What is typed into a computer.
     Keyboard,
+    // What Home Assistant is to do.
+    House,
 }
 
 impl Subject {
@@ -54,6 +56,7 @@ impl Subject {
             Subject::RundownsRequest => "a request said for the rundowns",
             Subject::Desk => "something said to werkbank",
             Subject::Keyboard => "words to type into a computer",
+            Subject::House => "something said to Home Assistant",
         }
     }
 
@@ -64,7 +67,7 @@ impl Subject {
             Subject::Conversation => Entry::work(Kind::Chat),
             // werkbank has no kind of its own in the ledger: its words are of the conversation.
             Subject::Desk => Entry::work(Kind::Chat),
-            Subject::Message | Subject::Keyboard => Entry::one(Kind::Dictation),
+            Subject::Message | Subject::Keyboard | Subject::House => Entry::one(Kind::Dictation),
             Subject::PokedexName => Entry::one(Kind::Pokedex),
             Subject::WebRequest => Entry::work(Kind::Web),
             Subject::BellRequest => Entry::work(Kind::Bell),

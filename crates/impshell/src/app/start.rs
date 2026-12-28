@@ -28,7 +28,7 @@ use crate::pokedex::Pokedex;
 use crate::power::alarm::Alarm;
 use crate::power::battery::Meter;
 use crate::power::sleep::Gate;
-use crate::remote::Remote;
+use crate::remote::{Remote, Speech};
 use crate::router::Router;
 use crate::rundown::Rundown;
 use crate::signal::{Drafts, Signal};
@@ -167,6 +167,7 @@ impl App {
         let keyboard = require(&mut epoll, Epoll::add, Source::Keyboard, Keyboard::start(keys_scope), Keyboard::fd);
         let dictation = crate::keyboard::Talk::start(account.clone());
         let dictation = require(&mut epoll, Epoll::add, Source::Dictation, dictation, crate::keyboard::Talk::fd);
+        let speech = require(&mut epoll, Epoll::add, Source::Speech, Speech::start(account.clone()), Speech::fd);
         let house_alarm = Alarm::new(Reason::HouseCards);
         let house_alarm = require(&mut epoll, Epoll::add_wakeup, Source::HouseAlarm, house_alarm, Alarm::fd);
         let cost_account = account.clone();
@@ -240,6 +241,7 @@ impl App {
                 desk_talk,
                 keyboard,
                 dictation,
+                speech,
                 cost,
                 about,
                 timing,
