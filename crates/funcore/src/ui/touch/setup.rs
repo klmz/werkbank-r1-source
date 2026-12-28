@@ -1,47 +1,22 @@
-use super::act::{Act, Choice, Slider};
-use super::home::CHOSEN_ICON;
+use super::act::{Act, Choice, Leaf, Slider};
 use super::key_of;
-use super::page::{GAP, Page, Row, Size, Stack, Tail, Tone};
+use super::page::{BUTTON, GAP, MARGIN, Page, Row, Size, Stack, Tone};
+use crate::ai::key::Service;
 use crate::base::time::offset;
 use crate::cell::modem::Status;
+use crate::domain::remote::capitalized;
 use crate::domain::scene::Scan;
-use crate::domain::settings::{Setting, Start};
+use crate::domain::settings::{Setting, Settings, Start};
 use crate::gfx::Rect;
 use crate::hw::backlight::{BRIGHTEST, DIMMEST};
 use crate::hw::sound::volume::LOUDEST;
 use crate::ui::Ui;
-use crate::ui::corner::{CELL_ICON, WIFI_ICON};
 use crate::ui::item::Item;
 use crate::ui::speech::to_phrase;
 use alloc::format;
 use alloc::string::String;
 
-const HOUSE_ICON: &str = icon!("home_iot_device");
-const DESK_ICON: &str = icon!("workspaces");
-const BOARD_ICON: &str = icon!("dashboard");
-const KEY_ICON: &str = icon!("key");
-const FORGET_ICON: &str = icon!("delete");
-const SIM_ICON: &str = icon!("sim_card");
-const UPDATE_ICON: &str = icon!("system_update_alt");
-const OLD_ICON: &str = icon!("history");
-const LOCK_ICON: &str = icon!("lock");
-const RESTART_ICON: &str = icon!("restart_alt");
-const POWER_ICON: &str = icon!("power_settings_new");
-const LISTEN_ICON: &str = icon!("refresh");
-pub(super) const ICONS: [&str; 12] = [
-    HOUSE_ICON,
-    DESK_ICON,
-    BOARD_ICON,
-    KEY_ICON,
-    FORGET_ICON,
-    SIM_ICON,
-    UPDATE_ICON,
-    OLD_ICON,
-    LOCK_ICON,
-    RESTART_ICON,
-    POWER_ICON,
-    LISTEN_ICON,
-];
+const CLOCK: i32 = 120;
 
 impl Ui {
     fn setting_word(&self, setting: Setting) -> String {
@@ -50,126 +25,215 @@ impl Ui {
         to_phrase(&word)
     }
 
-    fn add_row(&self, stack: &mut Stack<'_>, icon: &'static str, (name, word): (&str, &str), act: Act) {
-        stack.row(Row { icon: Some(icon), name, word, tail: Tail::Leads, colour: self.roles.glow, act: Some(act) });
+    fn add_row(&self, stack: &mut Stack<'_>, (name, word): (&str, &str), act: Act) {
+        stack.row(Row::of(&self.roles, name, word, Some(act)));
     }
 
-    fn add_switch(&self, stack: &mut Stack<'_>, icon: &'static str, name: &str, (setting, is_on): (Setting, bool)) {
-        let (word, tail, act) = (self.setting_word(setting), Tail::Switch(is_on), Some(Act::Setting(setting)));
-        stack.row(Row { icon: Some(icon), name, word: &word, tail, colour: self.roles.glow, act });
+    fn add_switch(&self, stack: &mut Stack<'_>, name: &str, (setting, is_on): (Setting, bool)) {
+        let word = self.setting_word(setting);
+        stack.row(Row { star: Some(is_on), ..Row::of(&self.roles, name, &word, Some(Act::Setting(setting))) });
     }
 
     // What is done at a second tap alone.
-    fn add_final(&self, stack: &mut Stack<'_>, icon: &'static str, (name, word): (&str, &str), act: Act) {
-        let is_armed = self.front.is_armed(&act);
-        let word = if is_armed { "Tap again to do it" } else { word };
-        let colour = if is_armed { self.roles.alert } else { self.roles.text_dim };
-        stack.row(Row { icon: Some(icon), name, word, tail: Tail::Nothing, colour, act: Some(act) });
+    fn add_final(&self, stack: &mut Stack<'_>, (name, word): (&str, &str), act: Act) {
+        let hint = self.front.hint_of(&act);
+        let word_ink = if hint.is_some() { self.roles.alert } else { self.roles.text_dim };
+        stack.row(Row { word_ink, ..Row::of(&self.roles, name, hint.unwrap_or(word), Some(act)) });
     }
 
-    fn add_connections(&self, stack: &mut Stack<'_>) {
-        let settings = self.settings;
-        stack.heading("Connections");
-        let known = self.networks.first_known();
-        self.add_row(stack, WIFI_ICON, ("WiFi", if known.is_empty() { "No network known" } else { known }), Act::Networks);
-        self.add_switch(stack, CELL_ICON, "Mobile data", (Setting::Cellular, settings.is_cellular));
-        if let Some(Status::Pin(tries)) = self.modem.filter(|_| settings.is_cellular) {
-            self.add_row(stack, SIM_ICON, ("SIM PIN", &format!("Needed, {tries} tries left")), Act::SimPin);
+    /// How the key to a service stands.
+    pub(super) fn key_word(&self, service: Service) -> &'static str {
+        match self.kept_keys {
+            None => "Looking\u{2026}",
+            Some(_) if self.has_key(service) => "Set",
+            Some(_) if self.is_key_refused(service) => "Refused and removed",
+            Some(_) => "Missing",
         }
+    }
+
+    /// True once it is known that nothing said can be written down.
+    pub(super) fn is_speech_keyless(&self) -> bool {
+        self.kept_keys.is_some() && !self.has_key(Service::Gemini)
+    }
+
+    fn add_keys(&self, stack: &mut Stack<'_>) {
+        for (service, name, use_of_it) in [
+            (Service::Gemini, "Gemini key", "Writes down what you say. Talking needs it."),
+            (Service::Claude, "Claude key", "Only for the robot of the old interface."),
+        ] {
+            let is_set = self.has_key(service);
+            let word_ink = if self.is_key_refused(service) || (service == Service::Gemini && self.is_speech_keyless()) {
+                self.roles.alert
+            } else {
+                self.roles.text_dim
+            };
+            let row = Row::of(&self.roles, name, self.key_word(service), Some(Act::Scan(Scan::Key)));
+            stack.row(Row { star: Some(is_set), word_ink, ..row });
+            stack.y -= 8;
+            stack.text(Size::Small, use_of_it, self.roles.text_dim);
+            stack.y += 14;
+        }
+        stack.rule(stack.y);
+        stack.y += 14;
+        stack.text(
+            Size::Small,
+            "Scan either one: the R1 tells them apart. A new key takes the place of the old.",
+            self.roles.text_dim,
+        );
+        stack.y += GAP;
+        stack.button("Scan a key", Tone::Plain, Some(Act::Scan(Scan::Key)));
+    }
+
+    // What is pulled down from the top.
+    pub(super) fn shade_page(&self) -> Page {
+        let (settings, roles, width) = (self.settings, self.roles, self.ruler.width);
+        let mut stack = self.to_stack(CLOCK);
+        if let Some((time, date)) = &self.clock {
+            stack.line((MARGIN, 24), width, Size::Figure, time, roles.text);
+            let date = capitalized(date);
+            let left = width - MARGIN - self.ruler.prose.text_width(&date);
+            stack.line((left, 34), width, Size::Small, &date, roles.text_dim);
+        }
+        if let Some((level, supply)) = self.charge.reading {
+            let text = if supply.is_plugged() { format!("{level}%, charging") } else { format!("{level}%") };
+            let colour = if self.charge.is_low { roles.alert } else { roles.text_dim };
+            let left = width - MARGIN - self.ruler.prose.text_width(&text);
+            stack.line((left, 64), width, Size::Small, &text, colour);
+        }
+        let bright = level_of(&Slider::Brightness, &settings);
+        self.add_slide(&mut stack, ("Brightness", &format!("{}%", settings.brightness)), bright, Slider::Brightness);
+        let away = self.put_away_count();
+        if away > 0 {
+            self.add_row(&mut stack, ("Cards for later", &format!("{away}")), Act::Cards);
+        }
+        let known = self.networks.first_known();
+        self.add_row(&mut stack, ("WiFi", if known.is_empty() { "No network known" } else { known }), Act::Networks);
+        if let Some(Status::Pin(tries)) = self.modem.filter(|_| settings.is_cellular) {
+            let row = Row::of(&roles, "Mobile data", "On", Some(Act::Setting(Setting::Cellular)));
+            stack.row(Row { star: Some(true), ..row });
+            self.add_row(&mut stack, ("SIM PIN", &format!("Needed, {tries} tries left")), Act::SimPin);
+        } else {
+            self.add_switch(&mut stack, "Mobile data", (Setting::Cellular, settings.is_cellular));
+        }
+        self.add_switch(&mut stack, "Update by itself", (Setting::AutoUpdate, settings.is_auto_update));
+        let need = match () {
+            () if self.is_key_refused(Service::Gemini) => "Gemini key refused",
+            () if self.is_speech_keyless() => "Gemini key missing",
+            () if !self.is_house_ready() => "Home Assistant missing",
+            () if !self.is_desk_paired() => "Werkbank missing",
+            () => "",
+        };
+        let row = Row::of(&roles, "Pairing and keys", need, Some(Act::Leaf(Leaf::Pairing)));
+        stack.row(Row { word_ink: roles.alert, ..row });
+        self.add_row(&mut stack, ("Sound, clock and power", ""), Act::Leaf(Leaf::Device));
+        stack.rule(stack.y);
+        self.to_page(key_of("shade", &[]), stack, None)
+    }
+
+    pub(super) fn leaf_page(&self, leaf: Leaf) -> Page {
+        match leaf {
+            Leaf::Pairing => self.pairing_page(),
+            Leaf::Device => self.device_page(),
+        }
+    }
+
+    fn pairing_page(&self) -> Page {
+        let mut stack = self.to_stack(0);
+        stack.heading("Keys");
+        self.add_keys(&mut stack);
+        stack.heading("Home Assistant");
         let address = self.house.standing.address.as_deref();
         if self.is_house_ready() {
-            let title = self.remote.panel.title().unwrap_or("Shows once it is connected");
-            self.add_row(stack, BOARD_ICON, ("Dashboard", title), Act::Choose(Choice::Boards));
-            let forget = ("Forget Home Assistant", address.unwrap_or_default());
-            self.add_final(stack, HOUSE_ICON, forget, Act::Forget(Scan::House));
+            let title = self.remote.panel.title().unwrap_or("Shows once connected");
+            self.add_row(&mut stack, ("Dashboard", title), Act::Choose(Choice::Boards));
+            self.add_row(&mut stack, ("Address", address.unwrap_or_default()), Act::Address);
+            self.add_final(&mut stack, ("Forget Home Assistant", ""), Act::Forget(Scan::House));
         } else {
-            let need = to_phrase(self.house_need());
-            self.add_row(stack, HOUSE_ICON, ("Home Assistant", &need), Act::Scan(Scan::House));
-            self.add_row(stack, HOUSE_ICON, ("Its address", address.unwrap_or("Tap to type it")), Act::Address);
+            self.add_row(&mut stack, ("Scan the code", &to_phrase(self.house_need())), Act::Scan(Scan::House));
+            self.add_row(&mut stack, ("Address", address.unwrap_or("Tap to type it")), Act::Address);
         }
+        stack.rule(stack.y);
+        stack.heading("Werkbank");
         if self.is_desk_paired() {
-            self.add_final(stack, DESK_ICON, ("Forget werkbank", "Paired"), Act::Forget(Scan::Desk));
+            self.add_final(&mut stack, ("Forget werkbank", "Paired"), Act::Forget(Scan::Desk));
         } else {
-            self.add_row(stack, DESK_ICON, ("Werkbank", "Scan the code to pair"), Act::Scan(Scan::Desk));
+            self.add_row(&mut stack, ("Scan the code to pair", ""), Act::Scan(Scan::Desk));
         }
-        let kept = self.kept_keys.unwrap_or_default();
-        let word = if kept.has(crate::ai::key::Service::Gemini) { "The key is kept" } else { "Scan a Gemini key to talk" };
-        self.add_row(stack, KEY_ICON, ("Speech", word), Act::Scan(Scan::Key));
+        stack.rule(stack.y);
+        self.to_page(key_of("pairing", &[]), stack, None)
     }
 
-    fn add_screen_and_sound(&self, stack: &mut Stack<'_>) {
-        let settings = self.settings;
-        stack.heading("Screen and sound");
-        let bright = f32::from(settings.brightness - DIMMEST) / f32::from(BRIGHTEST - DIMMEST);
-        let loud = |level: u8| f32::from(level) / f32::from(LOUDEST);
-        for (name, level, share, slider) in [
-            ("Brightness", settings.brightness, bright, Slider::Brightness),
-            ("Volume", settings.volume, loud(settings.volume), Slider::Volume),
-            ("Interface sounds", settings.sounds, loud(settings.sounds), Slider::Sounds),
-        ] {
-            stack.slider((name, &format!("{level}%")), share, Act::Slide(slider));
-        }
-        stack.heading("Starts on");
-        let half = (stack.width - GAP) / 2;
-        let is_desk = settings.start == Start::Desk;
-        for (at, (name, start, is_on)) in
-            [("Home", Start::Remote, !is_desk), ("Werkbank", Start::Desk, is_desk)].into_iter().enumerate()
-        {
-            let area = Rect::new(stack.left + at as i32 * (half + GAP), stack.y, half, 64);
-            let icon = is_on.then_some(CHOSEN_ICON);
-            stack.button_at(area, (icon, name), Tone::Plain, Some(Act::Start(start)));
-        }
-        stack.y += 64 + GAP;
-        stack.heading("Time zone");
-        let zone = Rect::new(stack.left, stack.y, stack.width, 64);
-        stack.centred(zone, Size::Strong, &offset::to_text(settings.offset), self.roles.text);
-        for (x, word, steps) in [(zone.x, "\u{2212}", -1), (zone.x + zone.w - 90, "+", 1)] {
-            stack.button_at(Rect::new(x, zone.y, 90, 64), (None, word), Tone::Plain, Some(Act::Zone(steps)));
-        }
-        stack.y += 64 + GAP;
-    }
-
-    pub(super) fn setup_page(&self) -> Page {
+    fn device_page(&self) -> Page {
         let settings = self.settings;
         let mut stack = self.to_stack(0);
-        self.add_connections(&mut stack);
-        self.add_screen_and_sound(&mut stack);
+        stack.heading("Sound");
+        for (name, level, slider) in
+            [("Volume", settings.volume, Slider::Volume), ("Interface sounds", settings.sounds, Slider::Sounds)]
+        {
+            self.add_slide(&mut stack, (name, &format!("{level}%")), level_of(&slider, &settings), slider);
+        }
+        stack.rule(stack.y);
+        stack.heading("Clock and start");
+        let (start, next) = match settings.start {
+            Start::Desk => ("Proposals", Start::Remote),
+            Start::Home | Start::Remote => ("Home", Start::Desk),
+        };
+        self.add_row(&mut stack, ("Starts on", start), Act::Start(next));
+        let zone = Rect::new(0, stack.y, stack.ruler.width, BUTTON);
+        stack.rule(zone.y);
+        stack.line((MARGIN, zone.y + 22), 200, Size::Strong, "Time zone", self.roles.text);
+        let right = zone.w - MARGIN;
+        let word = offset::to_text(settings.offset);
+        stack.centred(Rect::new(right - 264, zone.y, 130, BUTTON), Size::Small, &word, self.roles.text_dim);
+        for (x, word, steps) in [(right - 124, "\u{2212}", -1), (right - 58, "+", 1)] {
+            stack.button_at(Rect::new(x, zone.y + 10, 58, BUTTON - 20), word, Tone::Plain, Some(Act::Zone(steps)));
+        }
+        stack.y += BUTTON;
+        stack.rule(stack.y);
         stack.heading("This device");
-        self.add_switch(&mut stack, UPDATE_ICON, "Update by itself", (Setting::AutoUpdate, settings.is_auto_update));
-        self.add_row(&mut stack, LOCK_ICON, ("Passphrase", "Change it"), Act::Passphrase);
-        self.add_final(&mut stack, RESTART_ICON, ("Restart", "Runs an update that waits"), Act::Restart);
-        self.add_final(&mut stack, POWER_ICON, ("Power off", ""), Act::PowerOff);
-        let act = Act::Setting(Setting::OldInterface);
-        self.add_final(&mut stack, OLD_ICON, ("The old interface", "With calls, Signal, notes and the robot"), act);
-        self.to_page(key_of("setup", &[]), ("Settings", false), stack, None)
+        self.add_row(&mut stack, ("Passphrase", "Change it"), Act::Passphrase);
+        self.add_final(&mut stack, ("Restart", "Runs a waiting update"), Act::Restart);
+        self.add_final(&mut stack, ("Power off", ""), Act::PowerOff);
+        self.add_final(&mut stack, ("The old interface", "Robot, calls, Signal"), Act::Setting(Setting::OldInterface));
+        stack.rule(stack.y);
+        self.to_page(key_of("device", &[]), stack, None)
     }
 
     pub(super) fn networks_page(&self) -> Page {
-        let mut stack = self.to_stack(4);
-        if let Some(word) = self.networks_status() {
-            stack.text(Size::Strong, &to_phrase(word), self.roles.glow);
-            stack.y += GAP;
-        }
+        let mut stack = self.to_stack(0);
+        let status = self.networks_status().map(to_phrase);
+        stack.heading(status.as_deref().unwrap_or("WiFi"));
         let count = self.networks.list.items.unwrap_or(0);
         for index in 1..count {
             let Some(Item { name, word, .. }) = self.network_item(index) else { continue };
-            let act = Some(Act::Network(index, name.clone().into()));
             let word = to_phrase(&word);
-            stack.row(Row { icon: Some(WIFI_ICON), name: &name, word: &word, tail: Tail::Leads, colour: self.roles.text_dim, act });
+            self.add_row(&mut stack, (&name, &word), Act::Network(index, name.clone()));
         }
+        stack.rule(stack.y);
         if !self.networks.is_listening {
-            stack.button((Some(LISTEN_ICON), "Look again"), Tone::Plain, Some(Act::Listen));
+            stack.y += GAP;
+            stack.button("Look again", Tone::Plain, Some(Act::Listen));
         }
-        self.to_page(key_of("networks", &[]), ("WiFi", true), stack, None)
+        self.to_page(key_of("networks", &[]), stack, None)
     }
 
     pub(super) fn known_page(&self) -> Page {
-        let mut stack = self.to_stack(12);
-        let name = self.known_name();
-        stack.button((Some(CHOSEN_ICON), "Connect to it here"), Tone::Strong, Some(Act::Prefer));
-        let is_armed = self.front.is_armed(&Act::ForgetNetwork);
-        let word = if is_armed { "Tap again to forget it" } else { "Forget it" };
-        stack.button((Some(FORGET_ICON), word), Tone::Warning, Some(Act::ForgetNetwork));
-        self.to_page(key_of("known", &[]), (name, true), stack, None)
+        let mut stack = self.to_stack(24);
+        stack.text(Size::Title, self.known_name(), self.roles.text);
+        stack.y += 20;
+        stack.button("Connect to it here", Tone::Strong, Some(Act::Prefer));
+        let word = self.front.hint_of(&Act::ForgetNetwork).unwrap_or("Forget it");
+        stack.button(word, Tone::Warning, Some(Act::ForgetNetwork));
+        self.to_page(key_of("known", &[]), stack, None)
+    }
+}
+
+/// How far a setting's slider stands.
+pub(super) fn level_of(slider: &Slider, settings: &Settings) -> f32 {
+    match slider {
+        Slider::Brightness => f32::from(settings.brightness - DIMMEST) / f32::from(BRIGHTEST - DIMMEST),
+        Slider::Volume => f32::from(settings.volume) / f32::from(LOUDEST),
+        Slider::Sounds => f32::from(settings.sounds) / f32::from(LOUDEST),
+        Slider::Card(_) => 0.0,
     }
 }

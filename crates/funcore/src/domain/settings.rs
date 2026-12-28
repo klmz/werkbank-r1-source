@@ -885,7 +885,7 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     // The lines of the settings the file of an earlier firmware lacks, as a new device has them.
-    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\ncolours werkbank U\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\nstart_screen home\n";
+    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\ncolours werkbank U\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\nstart_screen home\nold_interface off\n";
 
     fn nearest_brightness(percent: u32) -> u8 {
         backlight::SCALE.nearest(percent)

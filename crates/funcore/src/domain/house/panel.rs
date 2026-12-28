@@ -380,7 +380,11 @@ mod tests {
     #[test]
     fn lines_of_cards() {
         let mut panel = panel();
-        assert_eq!((panel.card_count(), panel.line_count(), panel.line(99)), (3, 14, None));
+        assert_eq!(
+            (panel.card_count(), panel.line_count(), panel.line(99)),
+            (4, 15, None),
+            "one that says nothing is a card all the same"
+        );
         assert_eq!(panel.line(0), Some(Line::Title { title: "First", subtitle: "" }));
         assert_eq!(panel.line(1), Some(Line::Title { title: "Shall Robbie vacuum?", subtitle: "Nobody's home" }));
         assert_eq!(panel.entities(), ["vacuum.robbie"]);
@@ -446,7 +450,7 @@ mod tests {
         assert_eq!(text_at(&panel.dismiss(0).unwrap().to_body("dev"), &["card_id"]), Some("first"));
         let line = find_line(&panel, "Not now");
         assert_eq!(text_at(&body(Some(panel.click(line))), &["type"]), Some("dismiss"));
-        assert_eq!(panel.card_count(), 1, "gone at once here");
+        assert_eq!(panel.card_count(), 2, "gone at once here");
     }
 
     #[test]

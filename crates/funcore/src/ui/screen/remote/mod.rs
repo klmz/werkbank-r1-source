@@ -115,7 +115,9 @@ fn to_item(line: Line, is_armed: bool) -> Item {
 impl Ui {
     /// True while Home Assistant's dashboard shows and the device is awake, so that nothing is asked unseen.
     pub fn is_remote_wanted(&self) -> bool {
-        self.is_awake() && self.is_house_ready() && self.screen == Some(Screen::Remote)
+        // The page for the finger stands a swipe away from every other.
+        let does_show = self.screen == Some(Screen::Remote) || self.does_front_show();
+        self.is_awake() && self.is_house_ready() && does_show
     }
 
     /// What the owner did on the dashboard since this was last asked.
@@ -172,7 +174,7 @@ impl Ui {
     // Lays the lines anew on what the chosen one stood for; true where they show.
     fn lay_remote(&mut self, anchor: Option<Row>) -> bool {
         if self.is_touch() {
-            return self.screen == Some(Screen::Remote);
+            return self.does_front_show();
         }
         if self.screen == Some(Screen::Remote) {
             let (lead, count) = (self.remote_lead(), self.remote_line_count());
@@ -335,20 +337,21 @@ impl Ui {
         }
     }
 
-    // A finger's tap on a tile; true where it asks to be confirmed.
-    pub(in crate::ui) fn touch_tile(&mut self, row: Row, is_confirmed: bool, now_ns: u64) -> bool {
+    // A finger's tap on a tile; what it is told where the tap did not do it.
+    pub(in crate::ui) fn touch_tile(&mut self, row: Row, is_confirmed: bool, now_ns: u64) -> Option<&'static str> {
         self.remote.is_refused = false;
         if self.remote.link != Link::Live {
             self.remote.waiting = Some((row, now_ns));
-            return false;
+            return None;
         }
-        let Some(line) = self.remote.panel.find(row) else { return false };
+        let line = self.remote.panel.find(row)?;
         match self.remote.panel.click(line, is_confirmed) {
-            Click::Ask => return true,
+            Click::Ask => return Some("Tap again to confirm"),
+            Click::Turn => return Some("Hold, then drag"),
             Click::Order(order) => self.remote.orders.push(order),
-            Click::Nothing | Click::Turn | Click::Moved => {}
+            Click::Nothing | Click::Moved => {}
         }
-        false
+        None
     }
 
     // A finger sets a tile's value, which stands until the finger is gone and Home Assistant tells it.

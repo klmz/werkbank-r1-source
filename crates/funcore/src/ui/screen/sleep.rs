@@ -72,7 +72,7 @@ impl Ui {
 
     fn walk_to_start(&mut self, now_ns: u64) {
         if self.is_touch() {
-            return self.show_tab(self.start_tab());
+            return self.show_column(self.start_column());
         }
         if let Some(destination) = self.start_destination() {
             self.reach(&|content| content.runs(Use::Open(destination)), true, now_ns);

@@ -49,6 +49,15 @@ impl Saying<'_> {
     }
 }
 
+/// A proposal or a thread in a list that spans every project.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Paper<'a> {
+    pub(crate) project: &'a str,
+    pub(crate) title: &'a str,
+    pub(crate) place: Place,
+    pub(crate) is_approved: bool,
+}
+
 struct Outgoing {
     place: Place,
     text: String,
@@ -59,6 +68,10 @@ struct Outgoing {
 #[derive(Default)]
 pub(crate) struct Book {
     projects: Option<Vec<Project>>,
+    // What stands in each project that was read, by its id.
+    contents: Vec<(String, Contents)>,
+    // The proposals approved here, until their project is read anew.
+    approved: Vec<Place>,
     open: Option<(Project, Option<Contents>)>,
     page: Option<Place>,
     title: String,
@@ -154,11 +167,90 @@ impl Book {
             Entry::Review { id, .. } | Entry::Ticket { proposal: id, .. } => format!("#{id}"),
             Entry::Project { .. } => String::new(),
         };
+        self.turn_to(place);
+        Some(true)
+    }
+
+    fn turn_to(&mut self, place: Place) {
         if self.page.replace(place.clone()) != Some(place) {
             self.outgoing.retain(|outgoing| outgoing.sending == Sending::UnderWay);
         }
         (self.messages, self.proposal, self.is_approved, self.note) = (None, None, false, None);
-        Some(true)
+    }
+
+    // The projects with what stands in each, as far as that was read.
+    fn read_projects(&self) -> impl Iterator<Item = (&Project, &Contents)> {
+        let contents = |id: &str| self.contents.iter().find(|(known, _)| known == id).map(|(_, contents)| contents);
+        self.projects.iter().flatten().filter_map(move |project| Some((project, contents(&project.id)?)))
+    }
+
+    /// The proposals that wait for the owner, over every project.
+    pub(crate) fn reviews(&self) -> Vec<Paper<'_>> {
+        let mut papers = Vec::new();
+        for (project, contents) in self.read_projects() {
+            papers.extend(contents.reviews.iter().map(|review| {
+                let place = Place::Proposal { project: project.id.clone(), id: review.id };
+                let is_approved = self.approved.contains(&place);
+                Paper { project: &project.name, title: &review.title, place, is_approved }
+            }));
+        }
+        papers
+    }
+
+    /// The threads the owner talks to Claude in, over every project.
+    pub(crate) fn threads(&self) -> Vec<Paper<'_>> {
+        let mut papers = Vec::new();
+        for (project, contents) in self.read_projects() {
+            papers.extend(contents.threads.iter().map(|thread| {
+                let place = Place::Thread { project: project.id.clone(), thread: thread.id };
+                Paper { project: &project.name, title: &thread.title, place, is_approved: false }
+            }));
+        }
+        papers
+    }
+
+    /// True once every project was read.
+    pub(crate) fn is_all_read(&self) -> bool {
+        self.projects.as_ref().is_some_and(|projects| projects.len() == self.read_projects().count())
+    }
+
+    /// Opens a thread or a proposal of any project; false where it is not known.
+    pub(crate) fn open_page(&mut self, place: &Place) -> bool {
+        let title = match place {
+            Place::Proposal { id, .. } => Some(format!("#{id}")),
+            Place::Thread { .. } => {
+                self.threads().into_iter().find(|paper| paper.place == *place).map(|paper| paper.title.into())
+            }
+            Place::Projects | Place::Project(_) | Place::Everything => None,
+        };
+        let Some(title) = title else { return false };
+        self.title = title;
+        self.turn_to(place.clone());
+        true
+    }
+
+    /// The name of the project the page belongs to.
+    pub(crate) fn page_project(&self) -> Option<&str> {
+        let (Place::Thread { project: id, .. } | Place::Proposal { project: id, .. }) = self.page.as_ref()? else {
+            return None;
+        };
+        self.projects.iter().flatten().find(|project| project.id == *id).map(|project| project.name.as_str())
+    }
+
+    fn keep_contents(&mut self, place: &Place, contents: &Contents) -> bool {
+        let Place::Project(id) = place else { return false };
+        self.approved.retain(|approved| !matches!(approved, Place::Proposal { project, .. } if project == id));
+        match self.contents.iter_mut().find(|(known, _)| known == id) {
+            Some((_, kept)) if kept == contents => false,
+            Some((_, kept)) => {
+                kept.clone_from(contents);
+                true
+            }
+            None => {
+                self.contents.push((id.clone(), contents.clone()));
+                true
+            }
+        }
     }
 
     /// Goes from a project's list back to the projects'; returns the line of the one left, none where the projects show already.
@@ -201,9 +293,15 @@ impl Book {
                 let projects = Some(projects);
                 let has_changed = self.projects != projects;
                 self.projects = projects;
+                let is_there = |id: &String| self.projects.iter().flatten().any(|project| project.id == *id);
+                self.contents.retain(|(id, _)| is_there(id));
                 has_changed && self.open.is_none()
             }
             Content::Project(contents) => {
+                let has_news = self.keep_contents(&found.place, &contents);
+                if self.open.is_none() {
+                    return has_news;
+                }
                 let Some((project, kept)) = &mut self.open else { return false };
                 if found.place != Place::Project(project.id.clone()) || kept.as_ref() == Some(&contents) {
                     return false;
@@ -261,6 +359,7 @@ impl Book {
     /// Takes what an approval came to.
     pub(crate) fn end_approving(&mut self, result: Result<(), Fault>) {
         self.is_approved = result.is_ok();
+        self.approved.extend(self.page.clone().filter(|_| self.is_approved));
         self.note_fault(result.err());
     }
 
@@ -396,6 +495,29 @@ mod tests {
         assert_eq!(book.place(false), Place::Project("app-a".into()));
         assert_eq!((book.close_project(), book.close_project()), (Some(0), None));
         assert_eq!(book.place(false), Place::Projects);
+    }
+
+    #[test]
+    fn lists_of_every_project() {
+        let mut book = Book::default();
+        assert!(!book.is_all_read());
+        book.take(found(Place::Projects, &[PROJECTS]));
+        assert!(book.take(found(Place::Project("app-a".into()), &[BOARD, THREADS])));
+        assert!(!book.take(found(Place::Project("app-a".into()), &[BOARD, THREADS])), "nothing new");
+        assert!(!book.is_all_read());
+        book.take(found(Place::Project("app-b".into()), &[r#"{"reviews":[],"tickets":[]}"#, THREADS]));
+        assert!(book.is_all_read());
+        let titles: Vec<_> = book.threads().iter().map(|paper| (paper.project, paper.title)).collect();
+        assert_eq!(titles, [("Maple", "Main"), ("Maple", "Colours"), ("Birch", "Main"), ("Birch", "Colours")]);
+        let door = book.reviews()[0].place.clone();
+        assert!(book.open_page(&door));
+        assert_eq!((book.title(), book.page_project()), ("#72", Some("Maple")));
+        book.take(found(door, &[PROPOSAL]));
+        book.end_approving(Ok(()));
+        assert!(book.reviews()[0].is_approved);
+        assert!(!book.open_page(&Place::Thread { project: "gone".into(), thread: 3 }));
+        book.take(found(Place::Project("app-a".into()), &[r#"{"reviews":[],"tickets":[]}"#, THREADS]));
+        assert!(book.reviews().is_empty(), "werkbank tells it is off the list");
     }
 
     #[test]

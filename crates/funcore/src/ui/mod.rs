@@ -199,7 +199,6 @@ fn tree_glyphs() -> Vec<&'static str> {
     let mut files = Vec::from([item::CHEVRON, item::DISC, ROBOT, list::MORE]);
     files.extend(screen::ICONS.iter().flat_map(|icons| icons.iter().copied()));
     files.extend(screen::remote::icons());
-    files.extend(touch::icons());
     files.extend(topics::ICONS.iter().map(|icon| icon.1));
     files.extend(edit::EYE_ICONS);
     node_icons(&TREE, &mut files);

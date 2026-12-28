@@ -1,5 +1,7 @@
 # House
 
+The lines and words below are those of the old interface; [Touch](touch.md) tells how the cards show there.
+
 Home Assistant's cards on the R1: what an automation there puts on the device, and the answers the owner gives it. The device speaks the contract of the Miniem integration (`Mechanomythia/miniem-ha`), so a card shown to every device shows here too. Code: `r1_funcore::domain::house`, `r1_funcore::ui::screen::house`, `crates/impshell/src/house.rs`.
 
 ## The connection

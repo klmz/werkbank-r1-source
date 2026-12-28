@@ -4,27 +4,41 @@ use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Start};
 use alloc::string::String;
 
-/// The pages the tabs at the foot lead to.
+/// The pages that stand side by side, a swipe apart.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub(in crate::ui) enum Tab {
+pub(in crate::ui) enum Column {
     #[default]
     Home,
-    Desk,
-    Setup,
+    Proposals,
+    Chats,
 }
 
-impl Tab {
-    pub(super) const ALL: [Tab; 3] = [Tab::Home, Tab::Desk, Tab::Setup];
+impl Column {
+    const ALL: [Column; 3] = [Column::Home, Column::Proposals, Column::Chats];
+
+    pub(super) const fn place(self) -> i32 {
+        self as i32
+    }
+
+    /// The column so many swipes to the right.
+    pub(super) fn beside(self, by: i32) -> Option<Column> {
+        Column::ALL.get(usize::try_from(self.place() + by).ok()?).copied()
+    }
+}
+
+/// The pages the settings pulled down from the top lead to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Leaf {
+    Pairing,
+    Device,
 }
 
 /// A line of a card, found by it as cards come and go.
 pub(super) type CardLine = (String, Option<usize>);
 
-/// A value a finger slides.
+/// A value a finger drags.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Slider {
-    // A tile of the dashboard, on the view it stands on.
-    Tile(usize, Row),
     Card(CardLine),
     Brightness,
     Volume,
@@ -43,20 +57,19 @@ pub(super) enum Choice {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Act {
     Nothing,
-    Tab(Tab),
     Back,
-    View(usize),
+    // A tile of the dashboard, on the view it stands on.
     Tile(usize, Row),
+    // A drag alone sets it.
     Slide(Slider),
-    Step(usize, Row, i32),
     Choose(Choice),
     Pick(usize, String),
     CloseSheet,
     Scan(Scan),
     Forget(Scan),
     Address,
+    Leaf(Leaf),
     Place(Place),
-    Talk,
     Type,
     Send,
     Approve,
@@ -79,6 +92,5 @@ pub(super) enum Act {
     // The cards put away show again.
     Cards,
     CardLine(CardLine),
-    Later(String),
     Dismiss(String),
 }

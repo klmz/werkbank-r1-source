@@ -48,6 +48,15 @@ pub(crate) enum Row {
     Choice(usize),
 }
 
+/// A view of the dashboard as a finger scrolls through it.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct Room {
+    pub(crate) sheet: usize,
+    // Its name, where there is more than one.
+    pub(crate) title: Option<String>,
+    pub(crate) tiles: Vec<(Row, Tile, Option<Knob>)>,
+}
+
 /// What a click on a line comes to.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Click {
@@ -80,7 +89,7 @@ pub(crate) struct Panel {
     turn: Option<Turn>,
 }
 
-fn capitalized(text: &str) -> String {
+pub(crate) fn capitalized(text: &str) -> String {
     let mut letters = text.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
@@ -99,13 +108,16 @@ impl Panel {
         !spec.conditions.iter().any(|condition| condition.holds(&state_of) == Some(false))
     }
 
+    fn tiles_of(&self, sheet: &Sheet) -> Vec<usize> {
+        (0..sheet.tiles.len()).filter(|at| self.does_show(&sheet.tiles[*at])).collect()
+    }
+
     fn lay(&mut self) {
         let boards = self.boards.as_deref().unwrap_or_default();
         self.rows = if self.is_choosing {
             (0..boards.len()).map(Row::Choice).collect()
         } else if let Some(plan) = &self.plan {
-            let tiles = self.shown_sheet().map_or(&[][..], |sheet| &sheet.tiles);
-            let tiles = tiles.iter().enumerate().filter(|(_, spec)| self.does_show(spec)).map(|(at, _)| Row::Tile(at));
+            let tiles = self.shown_sheet().into_iter().flat_map(|sheet| self.tiles_of(sheet)).map(Row::Tile);
             let is_other = |(at, sheet): &(usize, &Sheet)| *at != self.sheet && !sheet.is_sub;
             let views = plan.sheets.iter().enumerate().filter(is_other).map(|(at, _)| Row::View(at));
             tiles.chain(views).chain([Row::Dashboard]).collect()
@@ -215,13 +227,10 @@ impl Panel {
             .map(|_| self.sheet_title(self.sheet))
     }
 
-    fn tile(&self, at: usize, line: usize) -> Option<Tile> {
-        let sheet = self.shown_sheet()?;
+    // A sheet's tile, which stands behind the one `above`.
+    fn tile(&self, sheet: &Sheet, at: usize, above: Option<usize>) -> Option<Tile> {
         let spec = sheet.tiles.get(at)?;
-        let above = line.checked_sub(1).and_then(|line| match self.rows[line] {
-            Row::Tile(above) => sheet.tiles[above].heading,
-            _ => None,
-        });
+        let above = above.and_then(|above| sheet.tiles[above].heading);
         let heading = spec.heading.filter(|heading| above != Some(*heading)).map(|at| sheet.headings[at].clone());
         let id = spec.entity.as_deref().unwrap_or_default();
         let entity = self.entities.get(id);
@@ -256,7 +265,13 @@ impl Panel {
 
     pub(crate) fn line(&self, line: usize) -> Option<Line> {
         Some(match *self.rows.get(line)? {
-            Row::Tile(at) => Line::Tile(self.tile(at, line)?),
+            Row::Tile(at) => {
+                let above = line.checked_sub(1).and_then(|above| match self.rows[above] {
+                    Row::Tile(above) => Some(above),
+                    _ => None,
+                });
+                Line::Tile(self.tile(self.shown_sheet()?, at, above)?)
+            }
             Row::View(at) => Line::View(self.sheet_title(at)),
             Row::Dashboard => Line::Dashboard(self.title().unwrap_or_default().into()),
             Row::Choice(at) => {
@@ -402,17 +417,39 @@ impl Panel {
         Some(Order::Set(turn.entity.clone(), call))
     }
 
-    /// The views the owner goes to and fro between, each with its title and whether it shows; none where there is one alone.
-    pub(crate) fn views(&self) -> Vec<(usize, String, bool)> {
-        let sheets = self.plan.as_ref().filter(|_| !self.is_choosing).map_or(&[][..], |plan| &plan.sheets);
-        let views = sheets.iter().enumerate().filter(|(_, sheet)| !sheet.is_sub);
-        let views: Vec<_> = views.map(|(at, _)| (at, self.sheet_title(at), at == self.sheet)).collect();
-        if views.len() > 1 { views } else { Vec::new() }
+    // The tiles of a view under its title, which goes with its first heading where it has one.
+    fn room(&self, at: usize, does_name: bool) -> Option<Room> {
+        let sheet = self.plan.as_ref()?.sheets.get(at)?;
+        let mut above = None;
+        let mut tiles = Vec::new();
+        for spot in self.tiles_of(sheet) {
+            let tile = self.tile(sheet, spot, above)?;
+            let entity = sheet.tiles[spot].entity.as_deref().and_then(|id| self.entities.get(id));
+            let knob = entity.and_then(|entity| dial_of(entity, self.turn.as_ref())).map(|dial| dial.to_knob());
+            tiles.push((Row::Tile(spot), tile, knob));
+            above = Some(spot);
+        }
+        Some(Room { sheet: at, title: does_name.then(|| self.sheet_title(at)), tiles })
     }
 
-    /// Shows a view; false where it shows already.
-    pub(crate) fn show_view(&mut self, at: usize) -> bool {
-        self.show_sheet(at) == Click::Moved
+    /// What shows for the finger: the view a tile alone led to, else every view under the other.
+    pub(crate) fn rooms(&self) -> Vec<Room> {
+        if self.sub_title().is_some() { self.room(self.sheet, false).into_iter().collect() } else { self.main_rooms() }
+    }
+
+    pub(crate) fn main_rooms(&self) -> Vec<Room> {
+        let sheets = self.plan.as_ref().map_or(&[][..], |plan| &plan.sheets);
+        let views: Vec<usize> = (0..sheets.len()).filter(|at| !sheets[*at].is_sub).collect();
+        let rooms = views.iter().filter_map(|at| self.room(*at, views.len() > 1));
+        rooms.filter(|room| !room.tiles.is_empty()).collect()
+    }
+
+    /// Has the view of a tile a finger touches be the one its rows count in.
+    pub(crate) fn stand_on(&mut self, sheet: usize) {
+        if self.plan.as_ref().is_some_and(|plan| sheet < plan.sheets.len()) && sheet != self.sheet {
+            self.sheet = sheet;
+            self.lay();
+        }
     }
 
     /// The title of the view that shows, where it is one a tile alone leads to.
@@ -496,6 +533,27 @@ mod tests {
         assert_eq!(panel.find(door), Some(2));
         let Some(Line::Tile(lamp)) = panel.line(0) else { panic!("a tile") };
         assert_eq!((lamp.word.as_str(), lamp.level, lamp.is_on), ("On, 100%", Some(100), true));
+    }
+
+    #[test]
+    fn rooms_hold_every_view() {
+        let mut panel = panel();
+        let titles = |rooms: &[Room]| rooms.iter().map(|room| room.title.clone()).collect::<Vec<_>>();
+        let rooms = panel.rooms();
+        assert_eq!(
+            titles(&rooms),
+            [Some("Home".into())],
+            "one with no tiles is left out, and so is one a tile leads to"
+        );
+        assert_eq!(
+            rooms[0].tiles.iter().map(|tile| tile.1.name.as_str()).collect::<Vec<_>>(),
+            ["Lamp", "Door", "Films"]
+        );
+        panel.stand_on(1);
+        assert_eq!(panel.sub_title().as_deref(), Some("Films"));
+        assert_eq!((panel.rooms()[0].tiles.len(), panel.main_rooms()), (1, rooms));
+        panel.stand_on(9);
+        assert_eq!(panel.sheet(), 1);
     }
 
     #[test]

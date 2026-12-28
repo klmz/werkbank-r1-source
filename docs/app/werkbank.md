@@ -1,5 +1,7 @@
 # Werkbank
 
+The lines, words and holds below are those of the old interface; [Touch](touch.md) tells how proposals and chats show there.
+
 werkbank on the R1: its projects, the proposals that wait for the owner, the threads they talk to Claude in, and the open tickets. Code: `r1_funcore::domain::desk`, `r1_funcore::ui::screen::desk`, `crates/impshell/src/desk`. The device speaks to one door of werkbank's (`POST /r1`), whose calls and rights werkbank's own decision record tells (its ADR 0052).
 
 ## Pairing

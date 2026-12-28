@@ -129,11 +129,11 @@ impl Ui {
         let is_page = match self.screen {
             Some(Screen::DeskPage | Screen::DeskPin) => true,
             Some(Screen::Desk) => false,
-            // The tab at the foot of every page tells what waits.
             _ if self.does_front_show() => false,
             _ => return None,
         };
-        (self.is_awake() && self.desk.standing.is_paired).then(|| self.desk.book.place(is_page))
+        let place = || if is_page || !self.is_touch() { self.desk.book.place(is_page) } else { Place::Everything };
+        (self.is_awake() && self.desk.standing.is_paired).then(place)
     }
 
     /// The thread that shows, which what is said goes to.
@@ -186,7 +186,12 @@ impl Ui {
         if let Some(result) = approved {
             self.react(if result.is_ok() { Reaction::Nod } else { Reaction::Slump }, now_ns);
             (self.desk.is_approving, self.desk.failure) = (false, result.as_ref().err().cloned());
+            let is_done = result.is_ok();
             self.desk.book.end_approving(result);
+            // An approved proposal leaves for the list, which says so.
+            if is_done && self.is_touch() && self.screen == Some(Screen::DeskPage) && self.desk.book.is_approved() {
+                self.screen = Some(Screen::Desk);
+            }
             has_page_changed = true;
         }
         if has_changed {
@@ -336,9 +341,7 @@ impl Ui {
     }
 
     pub(in crate::ui) fn open_place(&mut self, place: &Place) {
-        if let Some(line) = self.desk.book.find(place)
-            && self.desk.book.open(line) == Some(true)
-        {
+        if self.desk.book.open_page(place) {
             self.open_desk_page();
         }
     }
@@ -527,7 +530,7 @@ mod tests {
             self.state.want(self.ui.desk_place());
             while let Next::Do(Task::Look(look)) = self.state.next(self.now / SECOND) {
                 let answers = match look.place {
-                    Place::Projects => Vec::from([PROJECTS]),
+                    Place::Projects | Place::Everything => Vec::from([PROJECTS]),
                     Place::Project(_) => Vec::from([BOARD, THREADS]),
                     Place::Thread { .. } => Vec::from([MESSAGES]),
                     Place::Proposal { .. } => Vec::from([PROPOSAL]),

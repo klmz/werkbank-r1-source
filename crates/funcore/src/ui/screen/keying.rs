@@ -18,9 +18,9 @@ use crate::ui::grid::Grid;
 use crate::ui::item::Item;
 use crate::ui::robot::Reaction;
 use crate::ui::screen::Screen;
-use crate::ui::touch::CAMERA;
 use crate::ui::screen::desk::{PAIRING_CODE, fault_word};
 use crate::ui::screen::house::TOKEN_OR_ADDRESS;
+use crate::ui::touch::CAMERA;
 use crate::ui::view::lines::List;
 use crate::ui::view::window::Window;
 use crate::ui::words::cause_word;
@@ -92,6 +92,8 @@ pub(crate) struct Keying {
     check: u32,
     pub(in crate::ui) failure: Option<&'static str>,
     last_scan: Option<Vec<u8>>,
+    // The services that refused the key kept for them, which is kept no more.
+    refused: Kept,
     // The owner goes on without a key until the next start, or until a key kept meanwhile is refused.
     is_skipped: bool,
     // What the window asks of the router, until the main loop takes it.
@@ -108,6 +110,7 @@ impl Keying {
             check: 0,
             failure: None,
             last_scan: None,
+            refused: Kept::default(),
             is_skipped: false,
             order: None,
         }
@@ -170,10 +173,30 @@ impl Ui {
     /// Takes the key keeper's report; true if the screen changed.
     #[must_use]
     pub fn take_key_report(&mut self, report: &Report, now_ns: u64) -> bool {
+        let before = self.kept_keys.unwrap_or_default();
         let is_keyed = report.kept.is_some_and(|kept| self.set_kept_keys(kept));
+        if report.is_refused {
+            self.note_keys_gone(before);
+        }
         let is_refused = report.is_refused && self.note_key_refused(now_ns);
         let is_checked = report.check.is_some_and(|(check, result)| self.note_key_checked(check, result, now_ns));
         is_keyed || is_refused || is_checked
+    }
+
+    fn note_keys_gone(&mut self, before: Kept) {
+        let now = self.kept_keys.unwrap_or_default();
+        for service in Service::ALL.into_iter().filter(|service| before.has(*service) && !now.has(*service)) {
+            self.keying.refused = self.keying.refused.with(service);
+        }
+    }
+
+    // True where the service refused the key kept for it and none was kept since.
+    pub(in crate::ui) fn is_key_refused(&self, service: Service) -> bool {
+        self.keying.refused.has(service) && !self.has_key(service)
+    }
+
+    pub(in crate::ui) fn has_key(&self, service: Service) -> bool {
+        self.kept_keys.unwrap_or_default().has(service)
     }
 
     // True while the window shows for that subject and is not on its way down.

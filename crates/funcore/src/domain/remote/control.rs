@@ -195,7 +195,9 @@ impl Dial {
         match self.kind {
             Kind::Option => {
                 let is_chosen = |at: usize| at == self.value as usize;
-                Knob::Options(self.options.iter().cloned().enumerate().map(|(at, name)| (name, is_chosen(at))).collect())
+                Knob::Options(
+                    self.options.iter().cloned().enumerate().map(|(at, name)| (name, is_chosen(at))).collect(),
+                )
             }
             Kind::Temperature => Knob::Step,
             _ => Knob::Slide(((self.value - self.min) / (self.max - self.min)) as f32),

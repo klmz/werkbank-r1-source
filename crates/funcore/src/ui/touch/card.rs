@@ -1,5 +1,5 @@
 use super::act::{Act, Choice, Slider};
-use super::page::{GAP, Look, MARGIN, Page, Row, Size, Stack, Tail, Tone};
+use super::page::{BUTTON, GAP, Look, MARGIN, Page, Row, Size, Stack, Tone};
 use super::{Flows, key_of};
 use crate::domain::house::{Click, Line, Order, Style, Typing};
 use crate::gfx::Rect;
@@ -9,35 +9,58 @@ use crate::ui::speech::to_phrase;
 use alloc::format;
 use alloc::string::String;
 
-// A sheet's top corners, and how much of the page stays in sight over it.
-const ROUND: i32 = 24;
-const PAGE_SHOWS: i32 = 64;
+// How much of the page stays in sight over a sheet.
+const PAGE_SHOWS: i32 = 48;
 const TYPED_LINES: usize = 3;
 
 impl Ui {
-    // A page over the lower part of the one that shows, as tall as what it holds.
-    pub(super) fn to_sheet(&self, key: u64, (title, word): (&str, &str), body: Stack<'_>, foot: Stack<'_>) -> Page {
-        let (ruler, roles) = (&self.ruler, self.roles);
-        let mut fixed = self.to_stack(0);
-        let head = if word.is_empty() { 68 } else { 92 };
-        let foot_height = foot.y + 4;
-        let most = ruler.height - PAGE_SHOWS;
-        let height = (head + body.y + foot_height).min(most);
-        let y = ruler.height - height;
+    // What a sheet holds is laid on its own ground.
+    pub(super) fn to_sheet_stack(&self) -> Stack<'_> {
+        Stack { ground: self.roles.raised(), ..self.to_stack(0) }
+    }
+
+    // A page over the lower part of the one that shows, as tall as what it holds; a tap beside it does what goes with its foot.
+    pub(super) fn to_sheet(
+        &self,
+        key: u64,
+        (title, word): (&str, &str),
+        body: Stack<'_>,
+        (foot, beside): (Stack<'_>, Act),
+    ) -> Page {
+        let (width, height, roles) = (self.ruler.width, self.ruler.height, self.roles);
+        let mut fixed = self.to_sheet_stack();
+        let font = &self.ruler.title;
+        let titles = super::flow::wrap(font, title, fixed.width, 2);
+        let step = font.height as i32 - 4;
+        let words = if word.is_empty() { 0 } else { 28 };
+        let head = 20 + titles.len() as i32 * step + words + 14;
+        let rise = (head + body.y + foot.y).min(height - PAGE_SHOWS);
+        let y = height - rise;
         let mut ground = self.to_stack(0);
-        ground.add(Rect::new(0, 0, ruler.width, y + ROUND), Look::Nothing, Some(Act::Nothing));
-        let plate = Rect::new(0, y, ruler.width, height + ROUND);
-        ground.add(plate, Look::Plate { colour: roles.raised(), radius: ROUND }, None);
-        fixed.add(Rect::new(ROUND, y, ruler.width - 2 * ROUND, head), Look::Plate { colour: roles.raised(), radius: 0 }, None);
-        fixed.line((MARGIN + 6, y + 20), ruler.width - 2 * MARGIN - 12, Size::Strong, title, roles.text);
-        if !word.is_empty() {
-            fixed.line((MARGIN + 6, y + 54), ruler.width - 2 * MARGIN - 12, Size::Small, word, roles.text_dim);
+        ground.add(Rect::new(0, 0, width, y), Look::Nothing, Some(beside));
+        ground.add(Rect::new(0, y, width, rise), Look::Plate { colour: roles.raised(), radius: 0 }, Some(Act::Nothing));
+        ground.plate(Rect::new(0, y, width, 1), roles.rule, None);
+        fixed.plate(Rect::new(0, y + 1, width, head - 1), roles.raised(), None);
+        for (at, line) in titles.iter().enumerate() {
+            fixed.line((MARGIN, y + 20 + at as i32 * step), fixed.width, Size::Title, line, roles.text);
         }
-        let top = ruler.height - foot_height;
-        fixed.add(Rect::new(0, top, ruler.width, foot_height), Look::Plate { colour: roles.raised(), radius: 0 }, None);
-        let shift = |part: super::page::Part| super::page::Part { area: Rect { y: part.area.y + top + 4, ..part.area }, ..part };
-        fixed.parts.extend(foot.parts.into_iter().map(shift));
-        Page { key, top: y + head, foot: top, height: body.y, is_from_foot: false, parts: body.parts, fixed: fixed.parts, ground: ground.parts }
+        fixed.line((MARGIN, y + head - words - 10), fixed.width, Size::Small, word, roles.text_dim);
+        let top = height - foot.y;
+        fixed.plate(Rect::new(0, top, width, foot.y), roles.raised(), None);
+        let lowered =
+            |part: super::page::Part| super::page::Part { area: Rect { y: part.area.y + top, ..part.area }, ..part };
+        fixed.parts.extend(foot.parts.into_iter().map(lowered));
+        Page {
+            key,
+            top: y + head,
+            foot: top,
+            height: body.y,
+            is_from_foot: false,
+            parts: body.parts,
+            fixed: fixed.parts,
+            ground: ground.parts,
+            rise,
+        }
     }
 
     fn card_at(&self, id: &str) -> Option<usize> {
@@ -81,18 +104,15 @@ impl Ui {
             return;
         };
         let (roles, act) = (self.roles, Act::CardLine(anchor.clone()));
-        let row = |name, word, tail, act| Row { icon: None, name, word, tail, colour: roles.text, act };
+        let row = |name, word, act| Row::of(&roles, name, word, act);
         match shown {
             Line::Title { .. } => {}
             Line::Text(text) => {
-                let flow = flows.lay(&self.ruler, text, stack.width - 12);
-                (stack.left, stack.width) = (stack.left + 6, stack.width - 12);
-                stack.flow(flow, roles.text);
-                (stack.left, stack.width) = (stack.left - 6, stack.width + 12);
-                stack.y += GAP + 4;
+                stack.flow(flows.lay(&self.ruler, text, stack.width), roles.text_dim);
+                stack.y += GAP + 6;
             }
             Line::Button { label, is_elsewhere: true, .. } => {
-                stack.row(row(label, "Opens on a phone only", Tail::Nothing, None));
+                stack.row(row(label, "Opens on a phone only", None));
             }
             Line::Button { label, style, .. } => {
                 let tone = match style {
@@ -100,41 +120,48 @@ impl Ui {
                     Style::Secondary => Tone::Plain,
                     Style::Danger => Tone::Warning,
                 };
-                stack.button((None, label), tone, Some(act));
+                let above = line.checked_sub(1).and_then(|above| self.house.panel.line(above));
+                if !matches!(above, None | Some(Line::Title { .. } | Line::Text(_) | Line::Button { .. })) {
+                    stack.rule(stack.y);
+                    stack.y += GAP;
+                }
+                stack.button(label, tone, Some(act));
             }
             Line::Field { label, value } => {
                 let word = if value.is_empty() { "Tap to type" } else { value };
-                stack.row(row(label, word, Tail::Leads, Some(act)));
+                stack.row(row(label, word, Some(act)));
             }
-            Line::Switch { label, is_on } => stack.row(row(label, "", Tail::Switch(is_on), Some(act))),
+            Line::Switch { label, is_on } => {
+                let word = if is_on { "On" } else { "Off" };
+                stack.row(Row { star: Some(is_on), ..row(label, word, Some(act)) });
+            }
             Line::Slider { label, value } => {
                 let share = self.house.panel.share(line).unwrap_or(0.0);
-                stack.slider((label, &value), share, Act::Slide(Slider::Card(anchor)));
+                self.add_slide(stack, (label, &value), share, Slider::Card(anchor));
             }
             Line::Select { label, chosen } => {
                 let word = chosen.unwrap_or("Not chosen");
-                stack.row(row(label, word, Tail::Leads, Some(Act::Choose(Choice::Card(anchor)))));
+                stack.row(row(label, word, Some(Act::Choose(Choice::Card(anchor)))));
             }
-            Line::Entity { label, state } => stack.row(row(label, state.unwrap_or("\u{2026}"), Tail::Nothing, None)),
+            Line::Entity { label, state } => stack.row(row(label, state.unwrap_or("\u{2026}"), None)),
             Line::Image => stack.text(Size::Small, "The picture shows on a phone only.", roles.text_dim),
         }
     }
 
     fn typing_sheet(&self, typing: &Typing) -> Page {
         let keys = &self.front.keys;
-        let mut body = self.to_stack(0);
+        let mut body = self.to_sheet_stack();
         let height = self.typed_height(keys.text(), body.width, TYPED_LINES);
         let field = Rect::new(MARGIN, 0, body.width, height);
         self.add_typed(&mut body, field, (keys.text(), ""), TYPED_LINES);
         body.y = height + GAP;
-        let mut foot = self.to_stack(0);
+        let mut foot = self.to_sheet_stack();
         let half = (foot.width - GAP) / 2;
-        foot.button_at(Rect::new(MARGIN, 0, half, 64), (None, "Cancel"), Tone::Plain, Some(Act::CloseSheet));
-        let done = Rect::new(MARGIN + half + GAP, 0, half, 64);
-        foot.button_at(done, (None, "Done"), Tone::Strong, Some(Act::Done));
+        foot.button_at(Rect::new(MARGIN, 0, half, 60), "Cancel", Tone::Plain, Some(Act::CloseSheet));
+        foot.button_at(Rect::new(MARGIN + half + GAP, 0, half, 60), "Done", Tone::Strong, Some(Act::Done));
         // The keys stand where the sheet's foot would.
         foot.y = 72 + self.ruler.height - keys.top();
-        self.to_sheet(key_of("typing", &[&typing.title]), (&to_phrase(&typing.title), ""), body, foot)
+        self.to_sheet(key_of("typing", &[&typing.title]), (&to_phrase(&typing.title), ""), body, (foot, Act::Nothing))
     }
 
     pub(super) fn card_sheet(&self, flows: &mut Flows) -> Option<Page> {
@@ -148,22 +175,25 @@ impl Ui {
             Some(Line::Title { title, subtitle }) => (to_phrase(title), String::from(subtitle)),
             _ => (String::from("Home Assistant"), String::new()),
         };
-        let mut stack = self.to_stack(0);
+        let mut stack = self.to_sheet_stack();
         lines.for_each(|line| self.add_card_line(&mut stack, flows, line));
-        stack.y += 4;
-        let mut foot = self.to_stack(0);
-        let half = (foot.width - GAP) / 2;
-        foot.button_at(Rect::new(MARGIN, 0, half, 64), (None, "Later"), Tone::Plain, Some(Act::Later(id.clone())));
-        let dismiss = Rect::new(MARGIN + half + GAP, 0, half, 64);
-        foot.button_at(dismiss, (None, "Dismiss"), Tone::Plain, Some(Act::Dismiss(id.clone())));
-        foot.y = 72;
+        let mut foot = self.to_sheet_stack();
+        foot.button_at(
+            Rect::new(MARGIN, GAP, foot.width, BUTTON),
+            "Dismiss",
+            Tone::Plain,
+            Some(Act::Dismiss(id.clone())),
+        );
+        let hint = Rect::new(MARGIN, GAP + BUTTON + 8, foot.width, 28);
+        foot.centred(hint, Size::Small, "Swipe down for later", self.roles.text_dim);
+        foot.y = GAP + BUTTON + 44;
         let waiting = (0..self.house.panel.card_count()).filter(|card| !self.is_put_away(*card)).count();
         let word = match waiting {
             0 | 1 => subtitle,
             _ if subtitle.is_empty() => format!("{} more after this", waiting - 1),
             _ => format!("{subtitle}, {} more after this", waiting - 1),
         };
-        Some(self.to_sheet(key_of("card", &[id]), (&title, &word), stack, foot))
+        Some(self.to_sheet(key_of("card", &[id]), (&title, &word), stack, (foot, Act::Nothing)))
     }
 
     pub(super) fn put_card_away(&mut self, id: &str, now_ns: u64) {

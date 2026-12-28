@@ -1,7 +1,7 @@
 use super::act::Act;
-use super::home::{CHOSEN_ICON, SCAN_ICON};
 use super::key_of;
-use super::page::{GAP, Look, MARGIN, Page, Size, Stack, Tone};
+use super::page::{BUTTON, GAP, Look, MARGIN, Page, Size, Stack, Tone};
+use crate::ai::key::Service;
 use crate::domain::scene::Scan;
 use crate::gfx::Rect;
 use crate::gfx::font::Font;
@@ -13,16 +13,12 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-const SHOWN_ICON: &str = icon!("visibility");
-const HIDDEN_ICON: &str = icon!("visibility_off");
-const ERASE_ICON: &str = icon!("backspace");
-pub(super) const ICONS: [&str; 3] = [SHOWN_ICON, HIDDEN_ICON, ERASE_ICON];
 /// The most characters a card's value holds.
 pub(super) const MOST_TYPED: usize = 200;
 const LINE: i32 = 34;
 const DOT: char = '\u{2022}';
-// The scan's picture, under the page's name.
-pub(in crate::ui) const CAMERA: Rect = Rect::new(40, 92, 400, 400);
+// The scan's picture, under what it looks for.
+pub(in crate::ui) const CAMERA: Rect = Rect::new(40, 84, 400, 400);
 
 // What is typed on lines of that width, broken after a word where one ends on it.
 fn to_lines(font: &Font, text: &str, width: i32) -> Vec<String> {
@@ -69,110 +65,132 @@ impl Ui {
         const LINES: usize = 5;
         let is_password = self.screen == Some(Screen::Keyboard);
         let keys = if is_password { &self.networks.keyboard } else { &self.house.keys };
-        let mut stack = self.to_stack(12);
-        let (title, word) = if is_password {
-            (self.networks.name.as_str(), "Password")
+        let mut stack = self.to_stack(20);
+        let word = if is_password {
+            format!("Password of {}", self.networks.name)
         } else {
-            ("Home Assistant", "The address, with https:// or http:// in front")
+            "Home Assistant's address, with https:// or http://".into()
         };
-        stack.text(Size::Small, word, self.roles.text_dim);
-        stack.y += 4;
+        stack.text(Size::Small, &word, self.roles.text_dim);
+        stack.y += 10;
         let is_hidden = is_password && !self.networks.is_shown;
         let text = if is_hidden { keys.text().chars().map(|_| DOT).collect() } else { String::from(keys.text()) };
-        let width = if is_password { stack.width - 82 } else { stack.width };
-        let height = self.typed_height(&text, width, LINES);
-        let field = Rect::new(MARGIN, stack.y, width, height);
+        let height = self.typed_height(&text, stack.width, LINES);
+        let field = Rect::new(MARGIN, stack.y, stack.width, height);
         self.add_typed(&mut stack, field, (&text, ""), LINES);
-        if is_password {
-            let eye = Rect::new(MARGIN + width + GAP, stack.y, 72, 60);
-            let icon = if is_hidden { SHOWN_ICON } else { HIDDEN_ICON };
-            stack.button_at(eye, (Some(icon), ""), Tone::Plain, Some(Act::Eye));
-        }
         stack.y += height + GAP;
-        let done = if is_password { "Connect" } else { "Save" };
-        stack.button((None, done), Tone::Strong, keys.is_valid().then_some(Act::Done));
-        let foot = (keys.top(), self.to_stack(0));
-        self.to_page(key_of("typed", &[title]), (title, true), stack, Some(foot))
+        let done = keys.is_valid().then_some(Act::Done);
+        if is_password {
+            let half = (stack.width - GAP) / 2;
+            let eye = if is_hidden { "Show it" } else { "Hide it" };
+            stack.button_at(Rect::new(MARGIN, stack.y, half, BUTTON), eye, Tone::Plain, Some(Act::Eye));
+            stack.button_at(Rect::new(MARGIN + half + GAP, stack.y, half, BUTTON), "Connect", Tone::Strong, done);
+            stack.y += BUTTON;
+        } else {
+            stack.button("Save", Tone::Strong, done);
+        }
+        let foot = (keys.top(), self.to_stack(keys.top()));
+        self.to_page(key_of("typed", &[&word]), stack, Some(foot))
     }
 
     // The keys of a PIN: werkbank's, which goes as its last digit is typed, or the SIM's.
-    pub(super) fn pin_page(&self) -> Page {
-        const DIGITS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "x"];
-        const DOTS: i32 = 30;
-        let is_desk = self.screen == Some(Screen::DeskPin);
-        let (keys, title) = if is_desk { (&self.desk.keys, "Approve") } else { (&self.pin.keys, "SIM card") };
-        let (typed, roles) = (keys.text().chars().count() as i32, self.roles);
-        let mut stack = self.to_stack(4);
-        let words = if is_desk { format!("Your PIN for proposal {}", self.desk.book.title()) } else { "The SIM's PIN".into() };
-        stack.centred(Rect::new(MARGIN, 4, stack.width, 28), Size::Strong, &words, roles.text);
-        let count = if is_desk { crate::domain::desk::PIN_DIGITS as i32 } else { typed.max(4) };
-        let left = (self.ruler.width - count * DOTS) / 2;
-        for at in 0..count {
-            let colour = if at < typed { roles.glow } else { roles.neatline() };
-            let area = Rect::new(left + at * DOTS + 7, 50, 16, 16);
-            stack.add(area, Look::Plate { colour, radius: 8 }, None);
-        }
-        let (wide, high) = ((stack.width - 2 * GAP) / 3, 104);
-        for (at, word) in DIGITS.into_iter().enumerate() {
-            let (column, line) = (at as i32 % 3, at as i32 / 3);
-            let area = Rect::new(MARGIN + column * (wide + GAP), 88 + line * (high + GAP), wide, high);
-            match word.chars().next() {
-                Some('x') => stack.button_at(area, (Some(ERASE_ICON), ""), Tone::Plain, Some(Act::Erase)),
-                Some(digit) => {
-                    stack.plate(area, roles.surface(), Some(Act::Digit(digit)));
-                    stack.centred(area, Size::Title, word, roles.text);
-                }
-                None if is_desk => {}
-                None => stack.button_at(area, (None, "OK"), Tone::Strong, keys.is_valid().then_some(Act::Done)),
+    pub(super) fn pin_page(&self, is_desk: bool) -> Page {
+        const DIGITS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "Undo"];
+        const DOTS: i32 = 34;
+        const HIGH: i32 = 104;
+        let keys = if is_desk { &self.desk.keys } else { &self.pin.keys };
+        let (typed, roles, width) = (keys.text().chars().count() as i32, self.roles, self.ruler.width);
+        let typed = if self.screen == Some(Screen::DeskPage) { 0 } else { typed };
+        let mut stack = self.to_stack(28);
+        stack.text(Size::Small, if is_desk { "Approve with your PIN" } else { "The SIM card's PIN" }, roles.text_dim);
+        stack.y += 6;
+        if let Some((title, _)) = self.desk.book.proposal_words().filter(|_| is_desk) {
+            for line in super::flow::wrap(&self.ruler.prose_heading, title, stack.width, 2) {
+                stack.line((MARGIN, stack.y), stack.width, Size::Strong, &line, roles.text);
+                stack.y += 32;
             }
         }
-        stack.y = 88 + 4 * (high + GAP) - GAP;
-        self.to_page(key_of("pin", &[title]), (title, true), stack, None)
+        let count = if is_desk { crate::domain::desk::PIN_DIGITS as i32 } else { typed.max(4) };
+        let top = self.ruler.height - 4 * HIGH;
+        for at in 0..count {
+            let area = Rect::new(MARGIN + at * DOTS, top - 52, 28, 28);
+            let (is_lit, colour) = (at < typed, if at < typed { roles.glow } else { roles.rule });
+            stack.add(area, Look::Star { is_lit, colour }, None);
+        }
+        let wide = width / 3;
+        for (at, word) in DIGITS.into_iter().enumerate() {
+            let (column, line) = (at as i32 % 3, at as i32 / 3);
+            let area = Rect::new(column * wide, top + line * HIGH, wide, HIGH);
+            let act = match word {
+                "" => (!is_desk && keys.is_valid()).then_some(Act::Done),
+                "Undo" => Some(Act::Erase),
+                digit => digit.chars().next().map(Act::Digit),
+            };
+            let word = if word.is_empty() && !is_desk { "OK" } else { word };
+            let (size, ink) = match act {
+                None => (Size::Strong, roles.text_dim),
+                Some(Act::Digit(_)) => (Size::Title, roles.text),
+                Some(_) => (Size::Strong, roles.text),
+            };
+            stack.plate(area, roles.background, act);
+            stack.centred(area, size, word, ink);
+            stack.plate(Rect::new(area.x, area.y, 1, HIGH), roles.neatline(), None);
+        }
+        (0..4).for_each(|line| stack.rule(top + line * HIGH));
+        stack.y = self.ruler.height;
+        self.to_page(key_of("pin", &[]), stack, None)
     }
 
     pub(super) fn scan_page(&self) -> Page {
         let (subject, roles) = (self.keying.subject, self.roles);
-        let (title, hint) = match subject {
-            Scan::Key => ("Key", "Point it at the code of a Claude or Gemini key"),
-            Scan::House => ("Home Assistant", "Point it at the code of the token or the address"),
-            Scan::Desk => ("Werkbank", "Point it at the code on werkbank's R1 page"),
-            Scan::Tunnel => ("Tunnel", "Point it at the code of the tunnel's config"),
+        let hint = match subject {
+            Scan::Key => "The code of a Gemini or a Claude key",
+            Scan::House => "The code of the token or the address",
+            Scan::Desk => "The code on werkbank's R1 page",
+            Scan::Tunnel => "The code of the tunnel's config",
         };
-        let mut stack = self.to_stack(0);
+        let keys = || {
+            let word = |service: Service| self.key_word(service).to_lowercase();
+            format!("Gemini key: {}. Claude key: {}.", word(Service::Gemini), word(Service::Claude))
+        };
         if self.keying.step == Step::Done {
+            let mut stack = self.to_stack(0);
             let words = match subject {
-                Scan::House => self.house_need(),
-                Scan::Desk => self.desk_need(),
-                Scan::Key | Scan::Tunnel => self.key_need(),
+                Scan::House => to_phrase(self.house_need()),
+                Scan::Desk => to_phrase(self.desk_need()),
+                Scan::Key => keys(),
+                Scan::Tunnel => String::new(),
             };
-            stack.notice(CHOSEN_ICON, "Got it", &to_phrase(words));
+            stack.notice("Got it", &words);
             let needs_more = match subject {
                 Scan::House => !self.is_house_ready(),
-                Scan::Key => self.missing_key().is_some(),
+                Scan::Key => self.is_speech_keyless(),
                 Scan::Desk | Scan::Tunnel => false,
             };
             if needs_more {
-                stack.button((Some(SCAN_ICON), "Scan the next code"), Tone::Strong, Some(Act::Scan(subject)));
+                let next = if subject == Scan::Key { "Scan the Gemini key" } else { "Scan the next code" };
+                stack.button(next, Tone::Strong, Some(Act::Scan(subject)));
             }
-            let tone = if needs_more { Tone::Plain } else { Tone::Strong };
-            stack.button((None, "Done"), tone, Some(Act::Back));
-            return self.to_page(key_of("scan", &["done"]), (title, true), stack, None);
+            stack.button("Done", if needs_more { Tone::Plain } else { Tone::Strong }, Some(Act::Back));
+            return self.to_page(key_of("scan", &["done"]), stack, None);
         }
-        let area = Rect { y: CAMERA.y - super::HEAD, ..CAMERA };
-        stack.add(area, Look::Camera, None);
-        stack.y = area.y + area.h + 14;
-        let words = match self.keying.step {
+        let mut stack = self.to_stack(28);
+        stack.centred(Rect::new(MARGIN, 28, stack.width, 32), Size::Strong, hint, roles.text);
+        stack.add(CAMERA, Look::Camera, None);
+        stack.y = CAMERA.y + CAMERA.h + 14;
+        let own = if subject == Scan::Key { keys() } else { String::new() };
+        let words = match &self.keying.step {
             Step::Checking(_) => "Checking the key\u{2026}",
             Step::Keeping => "One moment\u{2026}",
-            _ => hint,
+            _ => &own,
         };
         let failure = self.keying.failure.map(to_phrase);
         let (words, colour) = failure.as_deref().map_or((words, roles.text_dim), |failure| (failure, roles.alert));
         stack.centred(Rect::new(MARGIN, stack.y, stack.width, 28), Size::Small, words, colour);
-        stack.y += 28;
+        stack.y += 40;
         if self.keying.step == Step::Asking {
-            stack.button((Some(SCAN_ICON), "Scan again"), Tone::Strong, Some(Act::Scan(subject)));
+            stack.button("Scan again", Tone::Strong, Some(Act::Scan(subject)));
         }
-        self.to_page(key_of("scan", &[]), (title, true), stack, None)
+        self.to_page(key_of("scan", &[]), stack, None)
     }
 }

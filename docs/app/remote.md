@@ -1,5 +1,7 @@
 # Remote
 
+The lines, words and wheel below are those of the old interface; [Touch](touch.md) tells how Home shows the same dashboard.
+
 A dashboard made in Home Assistant, shown on the R1 as tiles that switch, open and turn what they stand for. The owner builds it with Home Assistant's own editor; the device draws it its own way. Code: `r1_funcore::domain::remote`, `r1_funcore::ui::screen::remote`, `crates/impshell/src/remote.rs`. The connection is the one of `HOUSE` ([House](house.md#the-connection)); without it `REMOTE` has one line, `SET UP HOME ASSISTANT`, which opens `HOUSE`.
 
 ## Which dashboard

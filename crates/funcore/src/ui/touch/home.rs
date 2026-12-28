@@ -1,159 +1,115 @@
 use super::act::{Act, Choice, Slider};
-use super::page::{GAP, Look, MARGIN, Page, Row as ListRow, Size, Stack, Tail, Tone};
 use super::key_of;
-use crate::domain::remote::{Knob, Line, Link, Row, Tile};
+use super::page::{GAP, MARGIN, Page, Row as ListRow, Size, Stack, Tone};
+use crate::domain::remote::{Knob, Line, Link, Room, Row, Tile};
 use crate::domain::scene::Scan;
 use crate::gfx::Rect;
 use crate::ui::Ui;
-use crate::ui::kit::mix_colour;
 use crate::ui::screen::Screen;
 use crate::ui::screen::house::fault_word;
-use crate::ui::screen::remote::icons;
 use crate::ui::speech::to_phrase;
+use alloc::format;
 use alloc::string::String;
 
-const HOUSE_ICON: &str = icon!("home_iot_device");
-pub(super) const SCAN_ICON: &str = icon!("qr_code_scanner");
-pub(super) const KEYS_ICON: &str = icon!("keyboard");
-const BOARD_ICON: &str = icon!("dashboard");
-const LESS_ICON: &str = icon!("remove");
-const MORE_ICON: &str = icon!("add");
-pub(super) const CHOSEN_ICON: &str = icon!("check");
-const OPTIONS_ICON: &str = icon!("keyboard_arrow_down");
-pub(super) const ICONS: [&str; 8] =
-    [HOUSE_ICON, SCAN_ICON, KEYS_ICON, BOARD_ICON, LESS_ICON, MORE_ICON, CHOSEN_ICON, OPTIONS_ICON];
+const PANEL: i32 = 176;
+const STEPPED_BACK: f32 = 0.75;
+// The widest word of a tile that still leaves its name room.
+const WORD: i32 = 190;
+// What is asked of these is done and over: they are neither on nor off.
+const MOMENTARY: [&str; 6] = ["", "scene", "script", "button", "input_button", "automation"];
+// These are read, not pressed.
+const READ: [&str; 4] = ["sensor", "weather", "sun", "device_tracker"];
 
-const CHIP: i32 = 56;
-const HALF: i32 = 124;
-const HEADED: i32 = 80;
-const BAR: i32 = 56;
-const CONFIRM: &str = "Tap again to confirm";
+// The last thing a tile's word tells, which is its value.
+fn to_value(word: &str) -> &str {
+    let last = word.rsplit(", ").next().unwrap_or(word);
+    last.strip_prefix("set to ").unwrap_or(last)
+}
 
 impl Ui {
-    fn add_chips(&self, stack: &mut Stack<'_>) {
-        let views = self.remote.panel.views();
-        let (mut x, roles) = (stack.left, self.roles);
-        for (at, title, is_shown) in &views {
-            let width = (self.ruler.prose_heading.text_width(title) + 36).min(stack.width);
-            if x > stack.left && x + width > stack.left + stack.width {
-                (x, stack.y) = (stack.left, stack.y + CHIP + GAP);
-            }
-            let area = Rect::new(x, stack.y, width, CHIP);
-            let (ground, ink) =
-                if *is_shown { (roles.glow, roles.background) } else { (roles.surface(), roles.text) };
-            stack.add(area, Look::Plate { colour: ground, radius: CHIP / 2 }, Some(Act::View(*at)));
-            stack.centred(Rect::new(x + 14, stack.y, width - 28, CHIP), Size::Strong, title, ink);
-            x += width + GAP;
-        }
-        if !views.is_empty() {
-            stack.y += CHIP + GAP + 4;
-        }
-    }
-
-    // A tile's plate with its icon, its name and what it is at.
-    fn add_tile(&self, stack: &mut Stack<'_>, area: Rect, (row, tile): (Row, &Tile), room: i32) {
+    fn add_tile(&self, stack: &mut Stack<'_>, sheet: usize, (row, tile, knob): &(Row, Tile, Option<Knob>)) {
         let roles = self.roles;
-        let act = Act::Tile(self.remote.panel.sheet(), row);
-        let is_waiting = self.remote.waiting.is_some_and(|waiting| waiting.0 == row);
-        let ground = if tile.is_on { mix_colour(roles.background, roles.glow, 0.24) } else { roles.surface() };
-        let word = match tile.is_there {
-            _ if self.front.is_armed(&act) => CONFIRM,
-            _ if is_waiting => "One moment",
-            true => tile.word.as_str(),
-            false => "Unavailable",
+        let act = Act::Tile(sheet, *row);
+        let is_waiting =
+            sheet == self.remote.panel.sheet() && self.remote.waiting.is_some_and(|waiting| waiting.0 == *row);
+        let hint = self.front.hint_of(&act);
+        let word = match hint {
+            Some(hint) => hint,
+            None if is_waiting => "One moment",
+            None if !tile.is_there => "Unavailable",
+            None if self.ruler.prose.text_width(&tile.word) > WORD => to_value(&tile.word),
+            None => &tile.word,
         };
-        let (ink, dim) = if tile.is_there { (roles.text, roles.text_dim) } else { (roles.text_dim, roles.text_dim) };
-        let colour = if tile.is_on { roles.glow } else { dim };
-        let word_colour = if self.front.is_armed(&act) { roles.alert } else { dim };
-        stack.plate(area, ground, Some(act));
-        if room == 0 {
-            stack.icon((area.x + 14, area.y + 12), 38, icons::of(&tile.glyph), colour);
-            stack.line((area.x + 14, area.y + 58), area.w - 24, Size::Strong, &tile.name, ink);
-            stack.line((area.x + 14, area.y + 90), area.w - 24, Size::Small, word, word_colour);
-        } else {
-            let left = area.x + 66;
-            stack.icon((area.x + 14, area.y + 21), 38, icons::of(&tile.glyph), colour);
-            stack.line((left, area.y + 12), room - 66, Size::Strong, &tile.name, ink);
-            stack.line((left, area.y + 44), room - 66, Size::Small, word, word_colour);
-        }
+        let is_plain = MOMENTARY.contains(&tile.glyph.domain.as_str());
+        let has_star = !is_plain && !READ.contains(&tile.glyph.domain.as_str());
+        let share = match knob {
+            _ if !tile.is_there || !has_star => 0.0,
+            Some(Knob::Slide(share)) if tile.is_on => *share,
+            None if tile.is_on => 1.0,
+            _ => 0.0,
+        };
+        let held = self.front.held_tile();
+        stack.fade = if held.is_some_and(|held| *held != act) { STEPPED_BACK } else { 0.0 };
+        stack.row(ListRow {
+            name: &tile.name,
+            word: if is_plain && hint.is_none() && !is_waiting { "" } else { word },
+            star: has_star.then_some(tile.is_on),
+            share,
+            ink: if tile.is_there { roles.text } else { roles.text_dim },
+            word_ink: if hint.is_some() { roles.glow } else { roles.text_dim },
+            act: Some(act),
+        });
     }
 
-    fn add_wide_tile(&self, stack: &mut Stack<'_>, row: Row, tile: &Tile, knob: &Knob) {
-        let (roles, sheet) = (self.roles, self.remote.panel.sheet());
-        let (left, top, width) = (stack.left, stack.y, stack.width);
-        match knob {
-            Knob::Slide(share) => {
-                let height = HEADED + BAR + 12;
-                self.add_tile(stack, Rect::new(left, top, width, height), (row, tile), width - 14);
-                let bar = Rect::new(left + 12, top + HEADED, width - 24, BAR);
-                let colour = if tile.is_on { roles.glow } else { roles.text_dim };
-                stack.bar(bar, *share, colour, Act::Slide(Slider::Tile(sheet, row)));
-                stack.y += height + GAP;
+    fn add_rooms(&self, stack: &mut Stack<'_>, rooms: &[Room]) {
+        for room in rooms {
+            stack.fade = if self.front.held_tile().is_some() { STEPPED_BACK } else { 0.0 };
+            let first = room.tiles.first().and_then(|(_, tile, _)| tile.heading.as_deref());
+            match (room.title.as_deref(), first) {
+                (Some(title), Some(first)) if title != first => stack.heading(&format!("{title}, {first}")),
+                (Some(words), _) | (None, Some(words)) => stack.heading(words),
+                (None, None) => {}
             }
-            Knob::Step => {
-                let height = HEADED + 8;
-                self.add_tile(stack, Rect::new(left, top, width, height), (row, tile), width - 180);
-                for (at, (icon, steps)) in [(LESS_ICON, -1), (MORE_ICON, 1)].into_iter().enumerate() {
-                    let area = Rect::new(left + width - 170 + at as i32 * 82, top + 10, 74, height - 20);
-                    stack.button_at(area, (Some(icon), ""), Tone::Plain, Some(Act::Step(sheet, row, steps)));
+            for (at, tile) in room.tiles.iter().enumerate() {
+                if let Some(heading) = tile.1.heading.as_deref().filter(|_| at > 0) {
+                    stack.fade = if self.front.held_tile().is_some() { STEPPED_BACK } else { 0.0 };
+                    stack.heading(heading);
                 }
-                stack.y += height + GAP;
+                self.add_tile(stack, room.sheet, tile);
             }
-            Knob::Options(_) => {
-                let height = HEADED + 8;
-                self.add_tile(stack, Rect::new(left, top, width, height), (row, tile), width - 60);
-                stack.icon((left + width - 50, top + (height - 34) / 2), 34, OPTIONS_ICON, roles.text_dim);
-                stack.y += height + GAP;
-            }
+            stack.rule(stack.y);
         }
+        stack.fade = 0.0;
     }
 
-    fn add_tiles(&self, stack: &mut Stack<'_>) {
-        let half = (stack.width - GAP) / 2;
-        let mut is_right = false;
-        for line in 0..self.remote.panel.line_count() {
-            let Some((row, Line::Tile(tile))) = self.remote.panel.anchor(line).zip(self.remote.panel.line(line)) else {
-                continue;
-            };
-            let knob = self.remote.panel.knob(row);
-            if is_right && (knob.is_some() || tile.heading.is_some()) {
-                (stack.y, is_right) = (stack.y + HALF + GAP, false);
-            }
-            if let Some(heading) = &tile.heading {
-                stack.heading(heading);
-            }
-            if let Some(knob) = knob {
-                self.add_wide_tile(stack, row, &tile, &knob);
-                continue;
-            }
-            let x = stack.left + if is_right { half + GAP } else { 0 };
-            self.add_tile(stack, Rect::new(x, stack.y, half, HALF), (row, &tile), 0);
-            if is_right {
-                stack.y += HALF + GAP;
-            }
-            is_right = !is_right;
-        }
-        if is_right {
-            stack.y += HALF + GAP;
-        }
+    // The value a finger sets, large, clear of the finger.
+    fn add_figure(&self, stack: &mut Stack<'_>, rooms: &[Room]) {
+        let Some((Act::Tile(sheet, row), area)) = self.front.held_tile().zip(self.front.held_area()) else { return };
+        let tiles = rooms.iter().filter(|room| room.sheet == *sheet).flat_map(|room| &room.tiles);
+        let Some((_, tile, _)) = tiles.into_iter().find(|tile| tile.0 == *row) else { return };
+        let (roles, height, width) = (self.roles, self.ruler.height, self.ruler.width);
+        let is_low = area.y + area.h / 2 > height / 2;
+        let y = if is_low { 0 } else { height - PANEL };
+        stack.plate(Rect::new(0, y, width, PANEL), roles.raised(), None);
+        stack.rule(if is_low { PANEL - 1 } else { y });
+        stack.line((MARGIN, y + 28), width - 2 * MARGIN, Size::Figure, to_value(&tile.word), roles.text);
+        stack.line((MARGIN, y + 122), width - 2 * MARGIN, Size::Strong, &tile.name, roles.text_dim);
     }
 
     // How to reach Home Assistant, while it is not known.
     pub(super) fn add_house_setup(&self, stack: &mut Stack<'_>) {
-        stack.button((Some(SCAN_ICON), "Scan the code"), Tone::Strong, Some(Act::Scan(Scan::House)));
-        stack.button((Some(KEYS_ICON), "Type the address"), Tone::Plain, Some(Act::Address));
+        stack.button("Scan the code", Tone::Strong, Some(Act::Scan(Scan::House)));
+        stack.button("Type the address", Tone::Plain, Some(Act::Address));
     }
 
-    pub(super) fn home_page(&self) -> Page {
+    pub(super) fn home_page(&self, rooms: &[Room]) -> Page {
         let (panel, roles) = (&self.remote.panel, self.roles);
-        let mut stack = self.to_stack(4);
-        let (sub, sheet) = (panel.sub_title(), alloc::format!("{}", panel.sheet()));
-        let title = sub.as_deref().unwrap_or("Home");
-        let key = key_of("home", &[&sheet]);
+        let mut stack = self.to_stack(0);
+        let key = key_of("home", &[panel.sub_title().as_deref().unwrap_or_default()]);
         if !self.is_house_ready() {
-            stack.notice(HOUSE_ICON, "Connect Home Assistant", &to_phrase(self.house_need()));
+            stack.notice("Connect Home Assistant", &to_phrase(self.house_need()));
             self.add_house_setup(&mut stack);
-            return self.to_page(key, (title, false), stack, None);
+            return self.to_page(key, stack, None);
         }
         let status = match self.remote.link {
             _ if self.remote.is_refused => Some(String::from("Home Assistant did not do it.")),
@@ -162,31 +118,33 @@ impl Ui {
             _ => None,
         };
         if let Some(status) = status {
-            stack.line((MARGIN + 2, stack.y), stack.width, Size::Small, &status, roles.alert);
-            stack.y += 24 + GAP;
-        }
-        if sub.is_none() {
-            self.add_chips(&mut stack);
+            stack.y = GAP;
+            stack.text(Size::Small, &status, roles.alert);
+            stack.y += GAP;
         }
         if panel.is_choosing() {
             stack.heading("Which dashboard shows here?");
             self.add_boards(&mut stack);
         } else if !panel.has_plan() {
-            stack.notice(HOUSE_ICON, "One moment", "Asking Home Assistant for your dashboard.");
-        } else if panel.is_bare() {
-            stack.notice(BOARD_ICON, "Nothing here yet", "Put tiles on this view in Home Assistant.");
+            stack.notice("One moment", "Asking Home Assistant for your dashboard.");
+        } else if rooms.is_empty() {
+            stack.notice("Nothing here yet", "Put tiles on this dashboard in Home Assistant.");
         } else {
-            self.add_tiles(&mut stack);
+            self.add_rooms(&mut stack, rooms);
         }
-        self.to_page(key, (title, sub.is_some()), stack, None)
+        let mut figure = self.to_stack(0);
+        self.add_figure(&mut figure, rooms);
+        let mut page = self.to_page(key, stack, None);
+        page.fixed = figure.parts;
+        page
     }
 
     fn add_boards(&self, stack: &mut Stack<'_>) {
         for (at, (title, is_chosen)) in self.remote.panel.board_titles().into_iter().enumerate() {
-            let tail = if is_chosen { Tail::Mark(CHOSEN_ICON) } else { Tail::Nothing };
             let act = Some(Act::Pick(at, title.clone()));
-            stack.row(ListRow { icon: Some(BOARD_ICON), name: &title, word: "", tail, colour: self.roles.glow, act });
+            stack.row(ListRow { star: Some(is_chosen), ..ListRow::of(&self.roles, &title, "", act) });
         }
+        stack.rule(stack.y);
     }
 
     // The options of what was touched, on a sheet over its page.
@@ -210,14 +168,16 @@ impl Ui {
             }
             Choice::Boards => (String::from("Dashboard"), self.remote.panel.board_titles()),
         };
-        let mut stack = self.to_stack(0);
+        let mut stack = self.to_sheet_stack();
         for (at, (name, is_chosen)) in options.iter().enumerate() {
-            let tail = if *is_chosen { Tail::Mark(CHOSEN_ICON) } else { Tail::Nothing };
             let act = Some(Act::Pick(at, name.clone()));
-            stack.row(ListRow { icon: None, name, word: "", tail, colour: self.roles.text, act });
+            stack.row(ListRow { star: Some(*is_chosen), ..ListRow::of(&self.roles, name, "", act) });
         }
-        let mut foot = self.to_stack(0);
-        foot.button((None, "Cancel"), Tone::Plain, Some(Act::CloseSheet));
-        Some(self.to_sheet(key_of("choice", &[&title]), (&title, ""), stack, foot))
+        Some(self.to_sheet(key_of("choice", &[&title]), (&title, ""), stack, (self.to_sheet_stack(), Act::CloseSheet)))
+    }
+
+    /// The slider of what a row's value is, for a card and for the settings alike.
+    pub(super) fn add_slide(&self, stack: &mut Stack<'_>, (name, word): (&str, &str), share: f32, slider: Slider) {
+        stack.row(ListRow { share, ..ListRow::of(&self.roles, name, word, Some(Act::Slide(slider))) });
     }
 }

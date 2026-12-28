@@ -717,7 +717,8 @@ impl Ui {
     // The press that turns the screen on, out of a sleep where `has_slept`, else out of the dark: it clicks nothing, and held as long as a hold to talk takes it talks, out of a sleep to the robot from the screen that woke, out of the dark as a hold on the screen that shows does.
     pub(super) fn press_waking(&mut self, has_slept: bool, now_ns: u64) {
         let is_shut = self.safe.is_shut || self.keying.window.is_open;
-        if !self.is_button_down || self.is_touch() || is_shut || matches!(self.screen, Some(Screen::Key | Screen::Safe)) {
+        if !self.is_button_down || self.is_touch() || is_shut || matches!(self.screen, Some(Screen::Key | Screen::Safe))
+        {
             return;
         }
         let is_left = self.entered_screen().and_then(VoiceId::of).is_some_and(VoiceId::is_left_waking);

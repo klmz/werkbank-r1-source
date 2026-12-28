@@ -8,7 +8,7 @@ mod state;
 mod talk;
 
 pub(crate) use control::Knob;
-pub(crate) use panel::{Click, Glyph, Line, Panel, Row, Tile};
+pub(crate) use panel::{Click, Glyph, Line, Panel, Room, Row, Tile, capitalized};
 pub(crate) use state::Link;
 pub use state::{Next, Order, Report, State};
 pub use talk::Talk;

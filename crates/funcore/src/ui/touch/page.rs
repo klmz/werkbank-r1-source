@@ -7,29 +7,37 @@ use crate::gfx::font::Font;
 use crate::gfx::mask::Mask;
 use crate::gfx::palette::Roles;
 use crate::gfx::pen::Pen;
-use crate::ui::kit::{IconPlace, Kit, find_glyph, mix_colour, trace};
+use crate::ui::kit::{Kit, mix_colour};
 use crate::ui::picture::finder::draw_picture;
 use crate::ui::ruler::Ruler;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-pub(super) const MARGIN: i32 = 14;
-pub(super) const GAP: i32 = 10;
-pub(super) const HEAD: i32 = 72;
-pub(super) const TABS: i32 = 84;
-pub(super) const RADIUS: i32 = 14;
-const ROW: i32 = 80;
-const BUTTON: i32 = 72;
-const ICON: i32 = 32;
-const SWITCH: (i32, i32) = (64, 36);
+pub(super) const MARGIN: i32 = 20;
+pub(super) const GAP: i32 = 12;
+pub(super) const ROW: i32 = 72;
+pub(super) const BUTTON: i32 = 76;
+pub(super) const LABEL: i32 = 50;
+const STAR: i32 = 28;
+const DISC: i32 = 14;
+const RING: i32 = 2;
+const HALO: f32 = 0.16;
 // The points of a rounded corner, as shares of its radius.
-const CORNER: [(f32, f32); 10] = [(0.0, 1.0), (0.015, 0.826), (0.06, 0.658), (0.134, 0.5), (0.234, 0.357), (0.357, 0.234), (0.5, 0.134), (0.658, 0.06), (0.826, 0.015), (1.0, 0.0)];
+const CORNER: [(f32, f32); 10] = [
+    (0.0, 1.0),
+    (0.015, 0.826),
+    (0.06, 0.658),
+    (0.134, 0.5),
+    (0.234, 0.357),
+    (0.357, 0.234),
+    (0.5, 0.134),
+    (0.658, 0.06),
+    (0.826, 0.015),
+    (1.0, 0.0),
+];
 const PRESSED: f32 = 0.16;
 const VEIL: f32 = 0.72;
-
-const CHEVRON: &str = icon!("chevron_right");
-pub(super) const ICONS: [&str; 1] = [CHEVRON];
 
 /// How large a text is written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,11 +47,19 @@ pub(super) enum Size {
     Strong,
     Read,
     Small,
+    // The one large figure of a page.
+    Figure,
+}
+
+impl Size {
+    const fn scale(self) -> i32 {
+        if matches!(self, Size::Figure) { 2 } else { 1 }
+    }
 }
 
 pub(super) const fn font(ruler: &Ruler, size: Size) -> &Font {
     match size {
-        Size::Title => &ruler.title,
+        Size::Title | Size::Figure => &ruler.title,
         Size::Strong => &ruler.prose_heading,
         Size::Read => &ruler.reading,
         Size::Small => &ruler.prose,
@@ -55,10 +71,10 @@ pub(super) enum Look {
     Nothing,
     Plate { colour: Color, radius: i32 },
     Text { size: Size, text: String, colour: Color },
-    Icon { svg: &'static str, colour: Color },
-    // A bar filled up to that share.
-    Bar { share: f32, colour: Color },
-    Switch { is_on: bool },
+    // A star that is lit, or the ring of one that is not.
+    Star { is_lit: bool, colour: Color },
+    // The outline of what is pressed.
+    Frame { colour: Color },
     Flow { flow: Arc<Flow>, colour: Color },
     // The camera's picture.
     Camera,
@@ -89,6 +105,8 @@ pub(super) struct Page {
     pub(super) fixed: Vec<Part>,
     // What stands under them all.
     pub(super) ground: Vec<Part>,
+    // How far a sheet rises from the foot.
+    pub(super) rise: i32,
 }
 
 impl Page {
@@ -117,10 +135,10 @@ impl Page {
 }
 
 fn trace_corners(mask: &mut Mask, area: Rect, radius: i32) {
-    let (left, top, right, foot) =
-        (area.x as f32, area.y as f32, (area.x + area.w) as f32, (area.y + area.h) as f32);
+    let (left, top, right, foot) = (area.x as f32, area.y as f32, (area.x + area.w) as f32, (area.y + area.h) as f32);
     let radius = radius as f32;
-    for (x, y, across, down) in [(left, top, 1.0, 1.0), (right, top, -1.0, 1.0), (left, foot, 1.0, -1.0), (right, foot, -1.0, -1.0)]
+    for (x, y, across, down) in
+        [(left, top, 1.0, 1.0), (right, top, -1.0, 1.0), (left, foot, 1.0, -1.0), (right, foot, -1.0, -1.0)]
     {
         let points = CORNER.iter().chain([&(1.0, 1.0)]);
         mask.outline(points.map(move |(along, up)| (x + across * along * radius, y + down * up * radius)));
@@ -131,15 +149,15 @@ fn trace_corners(mask: &mut Mask, area: Rect, radius: i32) {
 pub(super) struct Painter<'a> {
     pub(super) kit: Kit<'a>,
     pub(super) pressed: Option<&'a Act>,
-    // True for what stands behind a sheet.
-    pub(super) is_veiled: bool,
+    // How much of a sheet stands over it.
+    pub(super) veil: f32,
     pub(super) camera: (&'a [u32], u64),
     pub(super) levels: &'a [f32],
 }
 
 impl Painter<'_> {
-    fn colour(&self, colour: Color) -> Color {
-        if self.is_veiled { mix_colour(colour, self.kit.roles.background, VEIL) } else { colour }
+    pub(super) fn colour(&self, colour: Color) -> Color {
+        if self.veil > 0.0 { mix_colour(colour, self.kit.roles.background, VEIL * self.veil) } else { colour }
     }
 
     fn fill(&self, pen: &mut Pen<'_, '_>, area: Rect, colour: Color, room: Rect) {
@@ -159,22 +177,28 @@ impl Painter<'_> {
         }
     }
 
-    fn draw_bar(&self, pen: &mut Pen<'_, '_>, area: Rect, (share, colour): (f32, Color), room: Rect) {
-        let roles = &self.kit.roles;
-        self.draw_plate(pen, area, mix_colour(roles.background, colour, 0.22), RADIUS, room);
-        let width = round(area.w as f32 * share.clamp(0.0, 1.0)).max(2 * RADIUS);
-        self.draw_plate(pen, Rect { w: width, ..area }, mix_colour(roles.background, colour, 0.78), RADIUS, room);
-        let grip = Rect::new(area.x + width - 13, area.y + area.h / 4, 4, area.h / 2);
-        self.fill(pen, grip, roles.text, room);
+    fn draw_star(&self, pen: &mut Pen<'_, '_>, area: Rect, (is_lit, colour): (bool, Color), room: Rect) {
+        let ground = self.kit.roles.background;
+        let mut disc = |side: i32, colour: Color| {
+            let (x, y) = (area.x + (area.w - side) / 2, area.y + (area.h - side) / 2);
+            self.draw_plate(pen, Rect::new(x, y, side, side), colour, side / 2, room);
+        };
+        if is_lit {
+            disc(STAR, mix_colour(self.kit.roles.surface(), colour, HALO));
+            disc(DISC, colour);
+        } else {
+            disc(DISC + 2 * RING, colour);
+            disc(DISC, ground);
+        }
     }
 
-    fn draw_switch(&self, pen: &mut Pen<'_, '_>, area: Rect, is_on: bool, room: Rect) {
-        let roles = &self.kit.roles;
-        let (ground, knob) = if is_on { (roles.glow, roles.background) } else { (roles.neatline(), roles.text_dim) };
-        self.draw_plate(pen, area, ground, area.h / 2, room);
-        let side = area.h - 10;
-        let x = if is_on { area.x + area.w - side - 5 } else { area.x + 5 };
-        self.draw_plate(pen, Rect::new(x, area.y + 5, side, side), knob, side / 2, room);
+    fn draw_frame(&self, pen: &mut Pen<'_, '_>, area: Rect, colour: Color, room: Rect) {
+        let Rect { x, y, w, h } = area;
+        for side in
+            [Rect::new(x, y, w, 1), Rect::new(x, y + h - 1, w, 1), Rect::new(x, y, 1, h), Rect::new(x + w - 1, y, 1, h)]
+        {
+            self.fill(pen, side, colour, room);
+        }
     }
 
     fn draw_flow(&self, pen: &mut Pen<'_, '_>, area: Rect, (flow, colour): (&Flow, Color), room: Rect) {
@@ -190,17 +214,19 @@ impl Painter<'_> {
     }
 
     fn draw_meter(&self, pen: &mut Pen<'_, '_>, area: Rect, room: Rect) {
-        let step = area.w / self.levels.len().max(1) as i32;
+        const STEP: i32 = 36;
+        const BLOCK: i32 = 16;
+        let left = area.x + (area.w - self.levels.len() as i32 * STEP + STEP - BLOCK) / 2;
         for (at, level) in self.levels.iter().enumerate() {
             let height = 6 + round(level.clamp(0.0, 1.0) * (area.h - 6) as f32);
-            let block = Rect::new(area.x + at as i32 * step, area.y + (area.h - height) / 2, step - 5, height);
+            let block = Rect::new(left + at as i32 * STEP, area.y + (area.h - height) / 2, BLOCK, height);
             self.fill(pen, block, self.kit.roles.glow, room);
         }
     }
 
-    pub(super) fn draw(&self, pen: &mut Pen<'_, '_>, parts: &[Part], by: i32, room: Rect) {
+    pub(super) fn draw(&self, pen: &mut Pen<'_, '_>, parts: &[Part], (across, down): (i32, i32), room: Rect) {
         for part in parts {
-            let area = Rect { y: part.area.y + by, ..part.area };
+            let area = Rect { x: part.area.x + across, y: part.area.y + down, ..part.area };
             if area.clip(room).is_none() {
                 continue;
             }
@@ -213,16 +239,10 @@ impl Painter<'_> {
                 }
                 Look::Text { size, text, colour } => {
                     let colour = self.colour(*colour);
-                    pen.text(Some(room), font(self.kit.ruler, *size), (area.x, area.y), text, colour, 1);
+                    pen.text(Some(room), font(self.kit.ruler, *size), (area.x, area.y), text, colour, size.scale());
                 }
-                Look::Icon { svg, colour } => {
-                    if let Some(icon) = find_glyph(self.kit.glyphs, svg) {
-                        let place = IconPlace::at((area.x, area.y), area.w);
-                        pen.cover_over(self.colour(*colour), |mask| trace(mask, icon, place.left, place.top, place.side));
-                    }
-                }
-                Look::Bar { share, colour } => self.draw_bar(pen, area, (*share, *colour), room),
-                Look::Switch { is_on } => self.draw_switch(pen, area, *is_on, room),
+                Look::Star { is_lit, colour } => self.draw_star(pen, area, (*is_lit, *colour), room),
+                Look::Frame { colour } => self.draw_frame(pen, area, *colour, room),
                 Look::Flow { flow, colour } => self.draw_flow(pen, area, (flow, *colour), room),
                 Look::Camera => draw_picture(pen, &self.kit, self.camera, area),
                 Look::Meter => self.draw_meter(pen, area, room),
@@ -239,23 +259,23 @@ pub(super) enum Tone {
     Warning,
 }
 
-/// What stands at the end of a row.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Tail {
-    Nothing,
-    Leads,
-    Switch(bool),
-    Mark(&'static str),
-}
-
-/// A line of a list.
+/// A line of a list, from edge to edge.
 pub(super) struct Row<'a> {
-    pub(super) icon: Option<&'static str>,
     pub(super) name: &'a str,
     pub(super) word: &'a str,
-    pub(super) tail: Tail,
-    pub(super) colour: Color,
+    // A star before the name, lit or not.
+    pub(super) star: Option<bool>,
+    // How far it is filled, in place of a slider.
+    pub(super) share: f32,
+    pub(super) ink: Color,
+    pub(super) word_ink: Color,
     pub(super) act: Option<Act>,
+}
+
+impl Row<'_> {
+    pub(super) fn of<'a>(roles: &Roles, name: &'a str, word: &'a str, act: Option<Act>) -> Row<'a> {
+        Row { name, word, star: None, share: 0.0, ink: roles.text, word_ink: roles.text_dim, act }
+    }
 }
 
 /// Lays parts one under another.
@@ -266,31 +286,40 @@ pub(super) struct Stack<'a> {
     pub(super) left: i32,
     pub(super) width: i32,
     pub(super) y: i32,
+    // What the rows lie on, and how far all but one line of them steps back.
+    pub(super) ground: Color,
+    pub(super) fade: f32,
 }
 
 impl<'a> Stack<'a> {
     pub(super) fn new(ruler: &'a Ruler, roles: Roles, y: i32) -> Stack<'a> {
-        Stack { ruler, roles, parts: Vec::new(), left: MARGIN, width: ruler.width - 2 * MARGIN, y }
+        let (width, ground) = (ruler.width - 2 * MARGIN, roles.background);
+        Stack { ruler, roles, parts: Vec::new(), left: MARGIN, width, y, ground, fade: 0.0 }
     }
 
     pub(super) fn add(&mut self, area: Rect, look: Look, act: Option<Act>) {
         self.parts.push(Part { area, look, act });
     }
 
-    pub(super) fn plate(&mut self, area: Rect, colour: Color, act: Option<Act>) {
-        self.add(area, Look::Plate { colour, radius: RADIUS }, act);
+    fn faded(&self, colour: Color) -> Color {
+        if self.fade > 0.0 { mix_colour(colour, self.ground, self.fade) } else { colour }
     }
 
-    pub(super) fn icon(&mut self, (x, y): (i32, i32), side: i32, svg: &'static str, colour: Color) {
-        self.add(Rect::new(x, y, side, side), Look::Icon { svg, colour }, None);
+    pub(super) fn plate(&mut self, area: Rect, colour: Color, act: Option<Act>) {
+        self.add(area, Look::Plate { colour, radius: 0 }, act);
+    }
+
+    pub(super) fn rule(&mut self, y: i32) {
+        let colour = self.faded(self.roles.neatline());
+        self.plate(Rect::new(0, y, self.ruler.width, 1), colour, None);
     }
 
     // Writes a line cut to the room it has; returns its width.
     pub(super) fn line(&mut self, (x, y): (i32, i32), room: i32, size: Size, text: &str, colour: Color) -> i32 {
-        let font = font(self.ruler, size);
-        let (text, height) = (cut(font, text, room), font.height as i32);
-        let width = font.text_width(&text);
-        self.add(Rect::new(x, y, width, height), Look::Text { size, text, colour }, None);
+        let (font, scale) = (font(self.ruler, size), size.scale());
+        let text = if scale == 1 { cut(font, text, room) } else { text.into() };
+        let width = font.width_at(&text, scale);
+        self.add(Rect::new(x, y, width, font.height as i32 * scale), Look::Text { size, text, colour }, None);
         width
     }
 
@@ -305,94 +334,97 @@ impl<'a> Stack<'a> {
         let font = font(self.ruler, size);
         for line in wrap(font, text, self.width, usize::MAX) {
             self.line((self.left, self.y), self.width, size, &line, colour);
-            self.y += font.height as i32 + 2;
+            self.y += font.height as i32;
         }
     }
 
     pub(super) fn heading(&mut self, text: &str) {
-        self.y += GAP;
-        self.line((self.left + 2, self.y), self.width, Size::Small, text, self.roles.text_dim);
-        self.y += 24 + GAP;
+        let colour = self.faded(self.roles.text_dim);
+        self.line((self.left, self.y + LABEL - 32), self.width, Size::Small, text, colour);
+        self.y += LABEL;
     }
 
-    // An empty page's words, a third down it.
-    pub(super) fn notice(&mut self, icon: &'static str, title: &str, words: &str) {
-        self.y += 40;
-        self.icon((self.left + (self.width - 56) / 2, self.y), 56, icon, self.roles.text_dim);
-        self.y += 56 + 2 * GAP;
-        for (size, text, colour) in [(Size::Strong, title, self.roles.text), (Size::Small, words, self.roles.text_dim)] {
-            for line in wrap(font(self.ruler, size), text, self.width - 40, usize::MAX) {
-                let height = font(self.ruler, size).height as i32;
-                self.centred(Rect::new(self.left, self.y, self.width, height), size, &line, colour);
-                self.y += height + 2;
-            }
-            self.y += GAP;
-        }
-        self.y += GAP;
+    // An empty page's words, in place of what it will show.
+    pub(super) fn notice(&mut self, title: &str, words: &str) {
+        self.y += 24;
+        self.text(Size::Title, title, self.roles.text);
+        self.y += 6;
+        self.text(Size::Read, words, self.roles.text_dim);
+        self.y += 24;
     }
 
+    /// A line from edge to edge, with what it holds at its right.
     pub(super) fn row(&mut self, row: Row<'_>) {
-        let Row { icon, name, word, tail, colour, act } = row;
-        let tail_width = match tail {
-            Tail::Nothing => 0,
-            Tail::Leads | Tail::Mark(_) => 28 + GAP,
-            Tail::Switch(_) => SWITCH.0 + GAP,
-        };
-        let text_left = self.left + 16 + icon.map_or(0, |_| ICON + 16);
-        let room = self.left + self.width - 12 - tail_width - text_left;
-        let names = wrap(&self.ruler.prose_heading, name, room, 2);
-        let words = wrap(&self.ruler.prose, word, room, 2);
-        let text_height = names.len() as i32 * 32 + words.len() as i32 * 24;
-        let height = ROW.max(text_height + 22);
-        let area = Rect::new(self.left, self.y, self.width, height);
-        self.plate(area, self.roles.surface(), act);
-        if let Some(svg) = icon {
-            self.icon((self.left + 16, self.y + (height - ICON) / 2), ICON, svg, colour);
+        let (width, right) = (self.ruler.width, self.ruler.width - self.left);
+        let left = self.left + row.star.map_or(0, |_| STAR + 16);
+        let word = cut(&self.ruler.prose, row.word, (right - left) * 3 / 5);
+        let word_width = self.ruler.prose.text_width(&word);
+        let room = right - left - if word.is_empty() { 0 } else { word_width + 16 };
+        let names = wrap(&self.ruler.prose_heading, row.name, room, 2);
+        let height = ROW.max(names.len() as i32 * 32 + 16);
+        let area = Rect::new(0, self.y, width, height);
+        self.plate(area, self.ground, row.act);
+        if row.share > 0.0 {
+            let share = crate::base::math::round(width as f32 * row.share.min(1.0));
+            let colour = self.faded(mix_colour(self.roles.surface(), self.roles.glow, 0.09));
+            self.plate(Rect { w: share, ..area }, colour, None);
         }
-        let mut y = self.y + (height - text_height) / 2;
+        self.rule(self.y);
+        if let Some(is_lit) = row.star {
+            let colour = self.faded(if is_lit { self.roles.glow } else { self.roles.rule });
+            self.add(
+                Rect::new(self.left, self.y + (height - STAR) / 2, STAR, STAR),
+                Look::Star { is_lit, colour },
+                None,
+            );
+        }
+        let mut y = self.y + (height - names.len() as i32 * 32) / 2;
+        let (ink, word_ink) = (self.faded(row.ink), self.faded(row.word_ink));
         for name in names {
-            self.line((text_left, y), room, Size::Strong, &name, self.roles.text);
+            self.line((left, y), room, Size::Strong, &name, ink);
             y += 32;
         }
-        for word in words {
-            self.line((text_left, y), room, Size::Small, &word, self.roles.text_dim);
-            y += 24;
-        }
-        let right = self.left + self.width - 12;
-        match tail {
-            Tail::Nothing => {}
-            Tail::Leads => self.icon((right - 28, self.y + (height - 28) / 2), 28, CHEVRON, self.roles.text_dim),
-            Tail::Mark(svg) => self.icon((right - 28, self.y + (height - 28) / 2), 28, svg, self.roles.glow),
-            Tail::Switch(is_on) => {
-                let (width, high) = SWITCH;
-                let area = Rect::new(right - width, self.y + (height - high) / 2, width, high);
-                self.add(area, Look::Switch { is_on }, None);
-            }
-        }
-        self.y += height + GAP;
+        self.line((right - word_width, self.y + (height - 24) / 2), word_width, Size::Small, &word, word_ink);
+        self.y += height;
     }
 
-    pub(super) fn button_at(&mut self, area: Rect, (icon, text): (Option<&'static str>, &str), tone: Tone, act: Option<Act>) {
+    /// A line of a list with small words over its name.
+    pub(super) fn entry(&mut self, (over, mark): (&str, &str), size: Size, title: &str, ink: Color, act: Act) {
+        let (dim, right) = (self.roles.text_dim, self.left + self.width);
+        let font = font(self.ruler, size);
+        let names = wrap(font, title, self.width, 3);
+        let step = font.height as i32 - if size == Size::Title { 4 } else { 0 };
+        let height = 18 + 24 + 4 + names.len() as i32 * step + 18;
+        self.plate(Rect::new(0, self.y, self.ruler.width, height), self.ground, Some(act));
+        let mark_width = self.ruler.prose.text_width(mark);
+        self.line((self.left, self.y + 18), self.width - mark_width - 16, Size::Small, over, dim);
+        self.line((right - mark_width, self.y + 18), mark_width, Size::Small, mark, dim);
+        for (at, name) in names.iter().enumerate() {
+            self.line((self.left, self.y + 46 + at as i32 * step), self.width, size, name, ink);
+        }
+        self.y += height;
+        self.rule(self.y - 1);
+    }
+
+    pub(super) fn button_at(&mut self, area: Rect, text: &str, tone: Tone, act: Option<Act>) {
         let roles = self.roles;
         let (ground, ink) = match tone {
             _ if act.is_none() => (roles.raised(), roles.text_dim),
-            Tone::Strong => (roles.glow, roles.background),
-            Tone::Plain => (roles.surface(), roles.text),
-            Tone::Warning => (mix_colour(roles.background, roles.alert, 0.24), roles.alert),
+            Tone::Strong => (roles.text, roles.background),
+            Tone::Plain => (self.ground, roles.text),
+            Tone::Warning => (self.ground, roles.alert),
         };
+        let has_frame = act.is_some() && tone != Tone::Strong;
         self.plate(area, ground, act);
-        let icon_room = icon.map_or(0, |_| if text.is_empty() { 30 } else { 30 + 10 });
-        let text = cut(&self.ruler.prose_heading, text, area.w - icon_room - 16);
-        let width = icon_room + self.ruler.prose_heading.text_width(&text);
-        let x = area.x + (area.w - width) / 2;
-        if let Some(svg) = icon {
-            self.icon((x, area.y + (area.h - 30) / 2), 30, svg, ink);
+        if has_frame {
+            self.add(area, Look::Frame { colour: roles.rule }, None);
         }
-        self.line((x + icon_room, area.y + (area.h - 32) / 2), area.w, Size::Strong, &text, ink);
+        let text = cut(&self.ruler.prose_heading, text, area.w - 16);
+        self.centred(area, Size::Strong, &text, ink);
     }
 
-    pub(super) fn button(&mut self, face: (Option<&'static str>, &str), tone: Tone, act: Option<Act>) {
-        self.button_at(Rect::new(self.left, self.y, self.width, BUTTON), face, tone, act);
+    pub(super) fn button(&mut self, text: &str, tone: Tone, act: Option<Act>) {
+        self.button_at(Rect::new(self.left, self.y, self.width, BUTTON), text, tone, act);
         self.y += BUTTON + GAP;
     }
 
@@ -400,21 +432,5 @@ impl<'a> Stack<'a> {
         let area = Rect::new(self.left, self.y, self.width, flow.height);
         self.y += flow.height;
         self.add(area, Look::Flow { flow, colour }, None);
-    }
-
-    // A name with its value, over the bar that sets it.
-    pub(super) fn slider(&mut self, (name, value): (&str, &str), share: f32, act: Act) {
-        const HEIGHT: i32 = 112;
-        let roles = self.roles;
-        self.plate(Rect::new(self.left, self.y, self.width, HEIGHT), roles.surface(), None);
-        let wide = self.ruler.prose_heading.text_width(value);
-        self.line((self.left + 16, self.y + 8), self.width - wide - 48, Size::Strong, name, roles.text);
-        self.line((self.left + self.width - 16 - wide, self.y + 8), wide, Size::Strong, value, roles.text_dim);
-        self.bar(Rect::new(self.left + 12, self.y + 46, self.width - 24, 54), share, roles.glow, act);
-        self.y += HEIGHT + GAP;
-    }
-
-    pub(super) fn bar(&mut self, area: Rect, share: f32, colour: Color, act: Act) {
-        self.add(area, Look::Bar { share, colour }, Some(act));
     }
 }

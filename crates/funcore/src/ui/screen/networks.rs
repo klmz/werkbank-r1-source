@@ -409,7 +409,8 @@ impl Ui {
     }
 
     pub(super) fn view_known(&self) -> View<'_> {
-        let words = BarWords { subject: Some(self.known_name()), speech: Some(write_known_speech), ..BarWords::default() };
+        let words =
+            BarWords { subject: Some(self.known_name()), speech: Some(write_known_speech), ..BarWords::default() };
         View::Lines { list: List::Known, name: NETWORK_NAME, words }
     }
 

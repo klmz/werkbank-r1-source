@@ -16,10 +16,10 @@ use r1_funcore::domain::chat::state::Report as ChatReport;
 use r1_funcore::domain::chat::transcript::{Entry, EntryKind, Origin};
 use r1_funcore::domain::clock::TimeAnswer;
 use r1_funcore::domain::cost::{Figure, to_figures};
+use r1_funcore::domain::desk::{self, Place, State as DeskState};
 use r1_funcore::domain::device::{self, Part};
 use r1_funcore::domain::dialogue::Turn;
 use r1_funcore::domain::gallery::{Kind, Label, Stamp, Thumbnail};
-use r1_funcore::domain::desk::{self, Place, State as DeskState};
 use r1_funcore::domain::house::{self, Access, Piece, State as HouseState};
 use r1_funcore::domain::magic::{Progress, Stage};
 use r1_funcore::domain::memos::state::Report as NotesReport;
@@ -1757,9 +1757,14 @@ impl Finger<'_> {
         self.now = run_to_rest(&mut self.ui, self.now);
         self.desk.want(self.ui.desk_place());
         while let desk::Next::Do(desk::Task::Look(look)) = self.desk.next(self.now / NANOS_PER_SECOND) {
-            let answers = match look.place {
-                Place::Projects => vec![DESK_PROJECTS],
-                Place::Project(_) => vec![DESK_BOARD, DESK_THREADS],
+            let answers = match &look.place {
+                Place::Projects | Place::Everything => vec![DESK_PROJECTS],
+                Place::Project(id) if id == "app-a" => vec![DESK_BOARD, DESK_THREADS],
+                Place::Project(id) if id == "app-b" => vec![
+                    r#"{"reviews":[],"tickets":[]}"#,
+                    r#"{"threads":[{"id":9,"title":"The leaflet for the spring market"}]}"#,
+                ],
+                Place::Project(_) => vec![r#"{"reviews":[],"tickets":[]}"#, r#"{"threads":[]}"#],
                 Place::Thread { .. } => vec![DESK_MESSAGES],
                 Place::Proposal { .. } => vec![DESK_PROPOSAL],
             };
@@ -1787,11 +1792,25 @@ impl Finger<'_> {
         self.lift();
     }
 
-    fn drag(&mut self, y: i32, to: i32) {
+    // Moves a finger that is down, a step a frame, and leaves it there.
+    fn pull(&mut self, from: (i32, i32), to: (i32, i32)) {
         const STEPS: i32 = 12;
-        (0..=STEPS).for_each(|step| self.put(WIDTH as i32 / 2, y + (to - y) * step / STEPS));
+        for step in 0..=STEPS {
+            self.put(from.0 + (to.0 - from.0) * step / STEPS, from.1 + (to.1 - from.1) * step / STEPS);
+            self.ui.tick(self.now);
+        }
+    }
+
+    fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.pull(from, to);
         self.now += NANOS_PER_SECOND;
         self.lift();
+    }
+
+    fn hold(&mut self, x: i32, y: i32) {
+        self.put(x, y);
+        self.now += NANOS_PER_SECOND / 2;
+        self.ui.tick(self.now);
     }
 
     fn shoot(&mut self, name: &str) {
@@ -1814,67 +1833,91 @@ impl Finger<'_> {
 }
 
 fn touch(folder: &str) {
+    const LEFT: ((i32, i32), (i32, i32)) = ((400, 300), (60, 300));
+    const RIGHT: ((i32, i32), (i32, i32)) = ((60, 300), (400, 300));
+    const DOWN: ((i32, i32), (i32, i32)) = ((240, 4), (240, 400));
     std::fs::create_dir_all(folder).unwrap_or_else(|e| panic!("{folder}: {e}"));
     let mut desk = DeskState::default();
     desk.end_read(desk::Access::default());
     let mut hand = Finger { ui: full_ui(Theme::Werkbank).with_touch(), desk, now: 0, folder };
     hand.pass();
     hand.shoot("home_new");
-    hand.tap(240, 598);
-    hand.shoot("desk_new");
+    hand.drag(LEFT.0, LEFT.1);
+    hand.shoot("proposals_new");
+    let kept = r1_funcore::ai::key::Kept::default().with(r1_funcore::ai::key::Service::Gemini);
+    let _ = hand.ui.take_key_report(&r1_funcore::ai::key::Report::with_start(Some(kept), false), 0);
     show_house(&mut hand.ui);
     let token = format!(r#"{{"token":"wbr_{}"}}"#, "a".repeat(43));
     hand.desk.end_read(desk::Access::from_pairing("https://desk.example.org/r1", token.as_bytes()).expect("a pairing"));
-    hand.tap(80, 598);
+    hand.drag(RIGHT.0, RIGHT.1);
     hand.shoot("home");
-    hand.drag(500, 180);
+    hand.hold(200, 90);
+    hand.pull((200, 90), (260, 90));
+    hand.shoot("home_dimming");
+    hand.lift();
+    hand.drag((240, 560), (240, 100));
     hand.shoot("home_foot");
-    hand.drag(180, 600);
-    hand.tap(240, 598);
-    hand.shoot("desk");
-    hand.tap(200, 110);
-    hand.shoot("project");
-    hand.tap(200, 160);
+    hand.drag((240, 100), (240, 600));
+    hand.pull((400, 300), (200, 300));
+    hand.shoot("between");
+    hand.lift();
+    hand.shoot("proposals");
+    hand.tap(200, 80);
     hand.shoot("proposal");
-    hand.tap(240, 600);
-    hand.tap(90, 200);
-    hand.tap(240, 320);
+    hand.drag((240, 560), (240, 60));
+    hand.drag((240, 560), (240, 60));
+    hand.shoot("proposal_foot");
+    hand.pull((400, 300), (150, 300));
+    hand.shoot("pin_coming");
+    hand.lift();
+    hand.tap(80, 280);
+    hand.tap(240, 380);
     hand.shoot("pin");
-    hand.tap(30, 30);
-    hand.tap(30, 30);
-    hand.tap(200, 414);
+    hand.drag(RIGHT.0, RIGHT.1);
+    hand.drag(RIGHT.0, RIGHT.1);
+    hand.drag(LEFT.0, LEFT.1);
+    hand.shoot("chats");
+    hand.tap(200, 60);
     hand.shoot("chat");
-    hand.put(300, 600);
+    hand.hold(300, 300);
     hand.ui.set_microphone(SAMPLE_PEAK);
     hand.now = run_to_rest(&mut hand.ui, hand.now);
     hand.shoot("chat_talking");
     hand.lift();
-    hand.tap(50, 600);
+    hand.shoot("chat_after");
+    hand.tap(240, 610);
     for (x, y) in [(120, 350), (24, 430), (450, 350)] {
         hand.tap(x, y);
     }
     hand.shoot("chat_typing");
     hand.show_cards(HOUSE_CARDS);
     hand.shoot("card_over_typing");
-    hand.tap(100, 600);
+    hand.now += NANOS_PER_SECOND;
+    hand.drag((240, 330), (240, 600));
     hand.shoot("card_inputs");
-    hand.tap(100, 600);
-    for _ in 0..4 {
-        hand.tap(30, 30);
-    }
-    hand.tap(400, 598);
-    hand.shoot("settings");
-    hand.drag(520, 100);
-    hand.shoot("settings_middle");
-    hand.drag(540, 80);
-    hand.drag(540, 80);
-    hand.shoot("settings_foot");
-    hand.drag(100, 600);
-    hand.drag(100, 600);
-    hand.drag(100, 600);
-    hand.tap(200, 150);
+    hand.now += NANOS_PER_SECOND;
+    hand.drag((240, 120), (240, 500));
+    hand.drag(DOWN.0, DOWN.1);
+    hand.shoot("shade");
+    hand.tap(200, 594);
+    hand.shoot("pairing");
+    hand.drag((240, 560), (240, 60));
+    hand.shoot("pairing_foot");
+    hand.drag((240, 60), (240, 600));
+    hand.tap(200, 90);
+    hand.shoot("scan_key");
+    hand.drag(RIGHT.0, RIGHT.1);
+    hand.drag(RIGHT.0, RIGHT.1);
+    hand.drag((240, 500), (240, 200));
+    hand.tap(200, 590);
+    hand.shoot("device");
+    hand.drag((240, 560), (240, 60));
+    hand.shoot("device_foot");
+    hand.drag(RIGHT.0, RIGHT.1);
+    hand.drag((240, 200), (240, 600));
+    hand.tap(200, 300);
     hand.shoot("networks");
-    hand.tap(200, 260);
+    hand.tap(200, 90);
     hand.shoot("network");
 }
 

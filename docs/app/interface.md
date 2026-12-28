@@ -1,5 +1,7 @@
 # Interface
 
+The interface for the wheel, which `The old interface` opens; the device starts with the one for the finger ([Touch](touch.md)).
+
 Every screen and what it does. Layout, motion and controls are in the [Style guide](style-guide.md); viewfinders and rolls are in [Camera](camera.md). Code: `r1_funcore::ui`, one file per screen in `ui/screen/` ([r1metal documents](../overview.md#funcore-r1-funcore)).
 
 The interface has seven themes (`Theme` in `gfx::theme`, each a `Layout` in `ui/layout/` whose `Look` holds its style values): Stage shows one large icon at a time on stages; Dial rolls every list through a band in the middle of the screen; Deck lays everything out as cards on a board; Terminal builds menus from text; Companion has the robot lead with suggestions; Rail keeps a level of icons at the left of every screen and shows beside it at once what the line it rests on holds; Pads reads the chosen thing out on a display over nine numbered pads or nine caps. A new device uses Dial.
@@ -113,6 +115,7 @@ Above the suggestions the robot speaks at most two lines: a greeting by hour (`G
 | `DRIVE` (`usb`) | `USB DRIVE`, a level of `SETTINGS` after `PASSPHRASE` with this one line (`DRIVE_SETTINGS`) | `SHOWS THE FILES TO A COMPUTER` or `OFF` | a switch: whether a computer on the cable is shown the files as a read-only drive, decrypted; off, the drive holds no medium, and one that is in goes; off on a new device, kept as `usb_drive` ([Storage](../firmware/storage.md#usb-drive)) |
 | `START SCREEN` (`start`) | `SETTINGS`, after `COLORS` | `HOME`, `REMOTE` or `WERKBANK` | the three: the screen the device opens once it has started, and wakes on after two minutes or more asleep; one that rings, is in use or holds what is typed stays (`Ui::open_start`, `Ui::return_to_start`); home on a new device, which keeps the place a sleep left, kept as `start_screen` |
 | `AUTO UPDATE` (`system_update_alt`) | `SETTINGS`, after `POWER` | `OFF`; on, how the update stands: `ON` until it is first looked for, `LOOKING FOR ONE`, `UP TO DATE`, `FETCHING, 40%`, `WRITING`, `BUILD 126, REBOOT TO RUN IT`, `NOT REACHED, TRIES AGAIN`, `NO KEY IN THIS BUILD` | a switch: whether newer firmware is fetched and written by itself ([Update](../firmware/update.md)); on on a new device, kept as `auto_update` |
+| `OLD INTERFACE` | `SETTINGS` | `OFF IS THE ONE FOR TOUCH` | a switch: off leads to the interface for the finger ([Touch](touch.md)), which the device opens with; kept as `old_interface` |
 | `LIMIT` | `COST` | `$25 A MONTH` or `NONE` | $1, $2, $5, $10, $20, $25, $50, $100, none ([Services](services.md#spending-limit)); at the limit every screen that asks a service for new work says `LIMIT REACHED` |
 
 ## The passphrase

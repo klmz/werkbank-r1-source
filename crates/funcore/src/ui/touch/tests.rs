@@ -1,6 +1,7 @@
-use super::act::{Act, Choice, Slider, Tab};
+use super::act::{Act, Choice, Column, Leaf};
 use super::page::Page;
 use super::*;
+use crate::ai::key::{Kept, Report as KeyReport, Service};
 use crate::base::pixel::PixelFormat;
 use crate::domain::desk::{Access, Order as DeskOrder, Place, State as DeskState, Task};
 use crate::domain::house::tests::access;
@@ -11,7 +12,9 @@ use crate::domain::settings::{Setting, Settings};
 use crate::hw::power::Power;
 use crate::input::Event;
 use crate::ui::screen::action::Action;
+use crate::ui::{FrameKind, Surface};
 use alloc::boxed::Box;
+use alloc::{format, vec};
 
 const MS: u64 = 1_000_000;
 const SECOND: u64 = 1_000 * MS;
@@ -58,8 +61,9 @@ impl Hand {
         let _ = self.ui.take_desk_report(self.desk.take_report(), self.now);
         self.desk.want(self.ui.desk_place());
         while let crate::domain::desk::Next::Do(Task::Look(look)) = self.desk.next(self.now / SECOND) {
-            let answers: &[&str] = match look.place {
-                Place::Projects => &[PROJECTS],
+            let answers: &[&str] = match &look.place {
+                Place::Projects | Place::Everything => &[PROJECTS],
+                Place::Project(id) if id == "app-b" => &[r#"{"reviews":[],"tickets":[]}"#, r#"{"threads":[]}"#],
                 Place::Project(_) => &[BOARD, THREADS],
                 Place::Thread { .. } => &[messages],
                 Place::Proposal { .. } => &[PROPOSAL],
@@ -145,41 +149,157 @@ impl Hand {
         self.ui.front.sheet.is_some() && self.ui.front.card.as_ref().is_some_and(|card| card.0 == id)
     }
 
+    // Moves a finger across the screen in so many milliseconds and lets it go.
+    fn swipe(&mut self, from: (i32, i32), to: (i32, i32), length_ms: u64) -> Option<Action> {
+        const STEPS: i32 = 10;
+        for step in 0..=STEPS {
+            self.now += length_ms * MS / STEPS as u64;
+            self.ui.tick(self.now);
+            let at = (from.0 + (to.0 - from.0) * step / STEPS, from.1 + (to.1 - from.1) * step / STEPS);
+            self.put(at.0, at.1);
+        }
+        let action = self.lift();
+        if action.is_none() {
+            self.wait(SECOND);
+        }
+        action
+    }
+
+    fn swipe_left(&mut self) {
+        self.swipe((400, 300), (150, 300), 500);
+    }
+
+    fn swipe_right(&mut self) {
+        self.swipe((100, 300), (350, 300), 500);
+    }
+
+    fn pull_down(&mut self) {
+        self.swipe((240, 5), (240, 400), 500);
+    }
+
+    // Rests a finger on a point until its hold is over.
+    fn hold(&mut self, (x, y): (i32, i32)) {
+        self.put(x, y);
+        self.wait(400 * MS);
+    }
+
+    fn keep(&mut self, kept: Kept) {
+        let _ = self.ui.take_key_report(&KeyReport::with_start(Some(kept), false), self.now);
+        self.wait(MS);
+    }
+
     fn open_thread(&mut self) {
         self.pair();
-        self.tap(&Act::Tab(Tab::Desk));
-        self.tap(&Act::Place(Place::Project("app-a".into())));
-        self.pair();
+        self.swipe_left();
+        self.swipe_left();
         self.tap(&Act::Place(Place::Thread { project: "app-a".into(), thread: 3 }));
+        self.wait(SECOND);
+        self.pair();
+    }
+
+    fn open_proposal(&mut self) {
+        self.pair();
+        self.swipe_left();
+        self.tap(&Act::Place(Place::Proposal { project: "app-a".into(), id: 72 }));
+        self.wait(SECOND);
         self.pair();
     }
 }
 
 #[test]
-fn tabs() {
+fn columns() {
     let mut hand = Hand::new();
-    for (tab, screen) in [(Tab::Desk, Screen::Desk), (Tab::Setup, Screen::Setup), (Tab::Home, Screen::Remote)] {
-        hand.tap(&Act::Tab(tab));
-        assert_eq!((hand.ui.front.tab, hand.ui.screen), (tab, Some(screen)));
-    }
+    let column = |hand: &Hand| (hand.ui.front.column, hand.ui.screen);
+    hand.swipe_right();
+    assert_eq!(column(&hand), (Column::Home, Some(Screen::Remote)), "nothing stands left of the first");
+    hand.swipe((400, 300), (330, 300), 600);
+    assert_eq!(hand.ui.front.column, Column::Home, "a small slow move takes it nowhere");
+    hand.swipe((400, 300), (330, 300), 80);
+    assert_eq!(column(&hand), (Column::Proposals, Some(Screen::Desk)), "a small quick one does");
+    hand.swipe_left();
+    hand.swipe_left();
+    assert_eq!(column(&hand), (Column::Chats, Some(Screen::Desk)));
+    assert!(hand.ui.front.shift.is_none() && !hand.ui.is_animating(), "it came to rest");
+    hand.swipe_right();
+    assert_eq!(hand.ui.front.column, Column::Proposals);
 }
 
 #[test]
-fn starts_on_the_chosen_tab() {
+fn a_moving_column_is_caught() {
+    let mut hand = Hand::new();
+    for x in [400, 300, 200, 100] {
+        hand.put(x, 300);
+    }
+    hand.now += 10 * MS;
+    hand.ui.handle(Event::TouchUp, hand.now);
+    assert_eq!(hand.ui.front.column, Column::Proposals);
+    hand.now += 20 * MS;
+    hand.ui.tick(hand.now);
+    let before = hand.ui.front.shift.unwrap().at.at;
+    assert!(before > 20.0, "{before}");
+    hand.put(200, 300);
+    let held = hand.ui.front.shift.unwrap();
+    assert!(held.is_held && (held.at.at - before).abs() < 40.0, "it stands under the finger");
+    hand.wait(SECOND);
+    assert_eq!(hand.ui.front.shift.map(|shift| shift.is_held), Some(true));
+    hand.put(400, 300);
+    hand.lift();
+    hand.wait(SECOND);
+    assert_eq!(hand.ui.front.column, Column::Home, "and goes back with it");
+}
+
+#[test]
+fn starts_on_the_chosen_column() {
     let mut hand = Hand::new();
     hand.ui.await_settings();
     hand.ui.is_start_due = true;
     let settings = Settings { start: Start::Desk, ..Settings::default() };
     let _ = hand.ui.recall(settings);
     hand.wait(MS);
-    assert_eq!(hand.ui.screen, Some(Screen::Desk));
+    assert_eq!((hand.ui.front.column, hand.ui.screen), (Column::Proposals, Some(Screen::Desk)));
+}
+
+#[test]
+fn settings_are_pulled_down_over_a_page() {
+    let mut hand = Hand::new();
+    hand.open_thread();
+    hand.pull_down();
+    assert_eq!(hand.ui.screen, Some(Screen::Setup));
+    hand.tap(&Act::Leaf(Leaf::Device));
+    hand.wait(SECOND);
+    assert_eq!(hand.ui.front.leaf, Some(Leaf::Device));
+    hand.swipe_right();
+    assert_eq!((hand.ui.screen, hand.ui.front.leaf), (Some(Screen::Setup), None));
+    hand.swipe((240, 635), (240, 200), 500);
+    assert_eq!(
+        hand.ui.screen,
+        Some(Screen::DeskPage),
+        "up from the foot closes them, and does not turn the screen off"
+    );
+    assert!(hand.ui.is_awake());
+}
+
+#[test]
+fn a_slider_follows_the_finger() {
+    let mut hand = Hand::new();
+    hand.pull_down();
+    let before = hand.ui.settings.brightness;
+    let (x, y) = hand.middle_of(&Act::Slide(super::act::Slider::Brightness));
+    hand.put(x, y);
+    hand.lift();
+    assert_eq!(hand.ui.settings.brightness, before, "a tap leaves it");
+    hand.swipe((x, y), (x + 100, y), 400);
+    let after = hand.ui.settings.brightness;
+    assert!(after > before && after < 100, "{before} to {after}");
 }
 
 #[test]
 fn the_old_interface_is_a_tap_away() {
     let mut hand = Hand::new();
-    hand.tap(&Act::Tab(Tab::Setup));
-    hand.ui.scroll_by(5_000);
+    hand.pull_down();
+    hand.tap(&Act::Leaf(Leaf::Device));
+    hand.wait(SECOND);
+    let _ = hand.ui.handle(Event::Wheel(-72), hand.now);
     let old = Act::Setting(Setting::OldInterface);
     hand.tap(&old);
     assert!(hand.ui.is_touch(), "one tap only asks");
@@ -194,8 +314,10 @@ fn the_old_interface_is_a_tap_away() {
 #[test]
 fn power_off_asks_first() {
     let mut hand = Hand::new();
-    hand.tap(&Act::Tab(Tab::Setup));
-    hand.ui.scroll_by(5_000);
+    hand.pull_down();
+    hand.tap(&Act::Leaf(Leaf::Device));
+    hand.wait(SECOND);
+    let _ = hand.ui.handle(Event::Wheel(-72), hand.now);
     assert_eq!(hand.tap(&Act::PowerOff), None);
     hand.wait(6 * SECOND);
     assert_eq!(hand.tap(&Act::PowerOff), None, "the first tap is long gone");
@@ -203,17 +325,19 @@ fn power_off_asks_first() {
 }
 
 #[test]
-fn scrolls_and_swipes() {
+fn scrolls() {
     let mut hand = Hand::new();
-    hand.tap(&Act::Tab(Tab::Setup));
+    hand.pull_down();
+    hand.tap(&Act::Leaf(Leaf::Pairing));
+    hand.wait(SECOND);
     let key = hand.page().key;
     let at = |hand: &mut Hand| hand.ui.front.scroll_mut(key).at.at;
-    for y in [400, 380, 340, 300] {
+    for y in [400, 380, 360, 340] {
         hand.put(240, y);
     }
     hand.lift();
     let lifted = at(&mut hand);
-    assert!(lifted >= 80.0, "{lifted}");
+    assert!(lifted >= 40.0, "{lifted}");
     hand.wait(3 * SECOND);
     assert!(at(&mut hand) > lifted, "it glides on");
     assert!(!hand.ui.is_animating());
@@ -225,16 +349,18 @@ fn scrolls_and_swipes() {
     assert_eq!(at(&mut hand), 0.0, "it springs back to its top");
     hand.ui.handle(Event::Wheel(-1), hand.now);
     assert!(at(&mut hand) > 0.0);
-    hand.tap(&Act::Tab(Tab::Home));
-    for y in [630, 600, 540] {
-        hand.put(240, y);
-    }
-    assert_eq!(hand.lift(), Some(Action::Sleep), "a swipe up from the foot turns the screen off");
+    assert_eq!(
+        hand.swipe((240, 630), (240, 500), 200),
+        Some(Action::Sleep),
+        "a swipe up from the foot turns the screen off"
+    );
 }
 
 #[test]
-fn the_side_button_turns_the_screen_off() {
+fn the_side_button() {
     let mut hand = Hand::new();
+    assert_eq!(hand.press(SECOND), None);
+    assert_eq!(hand.ui.front.column, Column::Chats, "held where nobody listens, it leads to who does");
     assert_eq!(hand.press(100 * MS), Some(Action::Sleep));
     hand.ui.handle(Event::PttDown, hand.now);
     hand.ui.note_wake(hand.now, false);
@@ -247,22 +373,25 @@ fn tiles() {
     let mut hand = Hand::new();
     hand.connect();
     let _ = hand.ui.take_remote_orders();
-    hand.tap(&Act::Tile(0, Row::Tile(1)));
+    let tile = |at| Act::Tile(0, Row::Tile(at));
+    hand.tap(&tile(1));
     assert!(matches!(hand.ui.take_remote_orders()[..], [RemoteOrder::Call(_)]));
-    let light = Act::Slide(Slider::Tile(0, Row::Tile(0)));
-    let (x, y) = hand.middle_of(&light);
-    for by in [0, 20, 60, 100] {
-        hand.put(x + by, y);
-    }
+    let (x, y) = hand.middle_of(&tile(0));
+    hand.hold((x, y));
+    assert!(hand.ui.take_remote_orders().is_empty(), "the hold alone changes nothing");
+    hand.put(x + 90, y);
+    hand.wait(MS);
+    assert!(!hand.page().fixed.is_empty(), "its value shows large");
     hand.lift();
-    assert!(matches!(hand.ui.take_remote_orders()[..], [.., RemoteOrder::Set(..)]));
-    hand.tap(&Act::Tile(0, Row::Tile(2)));
+    assert!(matches!(hand.ui.take_remote_orders()[..], [RemoteOrder::Set(..)]));
+    assert_eq!((hand.ui.front.column, hand.page().fixed.len()), (Column::Home, 0));
+    hand.tap(&tile(2));
     assert!(hand.ui.take_remote_orders().is_empty(), "a lock asks first");
-    hand.tap(&Act::Tile(0, Row::Tile(2)));
+    hand.tap(&tile(2));
     assert_eq!(hand.ui.take_remote_orders().len(), 1);
-    hand.ui.scroll_by(1_000);
-    hand.tap(&Act::Tile(0, Row::Tile(3)));
+    hand.tap(&tile(3));
     assert_eq!(hand.ui.front.choice, Some(Choice::Tile(0, Row::Tile(3))));
+    hand.wait(SECOND);
     hand.tap(&Act::Pick(1, "high".into()));
     assert!(matches!(hand.ui.take_remote_orders()[..], [RemoteOrder::Set(..)]));
     assert!(hand.ui.front.sheet.is_none());
@@ -283,12 +412,12 @@ fn a_dragged_page_presses_nothing() {
 #[test]
 fn approves_with_a_pin() {
     let mut hand = Hand::new();
-    hand.pair();
-    hand.tap(&Act::Tab(Tab::Desk));
-    hand.tap(&Act::Place(Place::Project("app-a".into())));
-    hand.pair();
-    hand.tap(&Act::Place(Place::Proposal { project: "app-a".into(), id: 72 }));
-    hand.pair();
+    hand.open_proposal();
+    hand.swipe_left();
+    assert_eq!(hand.ui.screen, Some(Screen::DeskPin), "a swipe on brings the keys");
+    hand.swipe_right();
+    assert_eq!(hand.ui.screen, Some(Screen::DeskPage));
+    let _ = hand.ui.handle(Event::Wheel(-72), hand.now);
     hand.tap(&Act::Approve);
     for digit in "12".chars() {
         hand.tap(&Act::Digit(digit));
@@ -303,30 +432,75 @@ fn approves_with_a_pin() {
         "the last digit sends it"
     );
     assert_eq!(hand.ui.screen, Some(Screen::DeskPage));
+    let answer = |result| crate::domain::desk::Report { approved: Some(result), ..Default::default() };
+    let _ = hand.ui.take_desk_report(answer(Err(crate::domain::desk::Fault::Told("Wrong PIN".into()))), hand.now);
+    assert_eq!(hand.ui.screen, Some(Screen::DeskPage), "what went wrong is told on its page");
+    let _ = hand.ui.take_desk_report(answer(Ok(())), hand.now);
+    assert_eq!((hand.ui.screen, hand.ui.front.column), (Some(Screen::Desk), Column::Proposals));
+    assert!(hand.ui.desk.book.reviews()[0].is_approved, "the list tells it until werkbank does");
 }
 
 #[test]
 fn talks_to_a_chat() {
     let mut hand = Hand::new();
+    hand.keep(Kept::default().with(Service::Gemini));
     hand.open_thread();
-    let (x, y) = hand.middle_of(&Act::Talk);
-    hand.put(x, y);
-    assert!(hand.ui.desk.page.voice.is_talking);
-    hand.wait(SECOND);
+    hand.hold((240, 200));
+    assert!(hand.ui.desk.page.voice.is_talking, "anywhere on the page");
     hand.lift();
     assert!(!hand.ui.desk.page.voice.is_talking);
     let sent = hand.ui.take_desk_bids();
-    hand.put(x, y);
-    hand.wait(SECOND);
-    hand.put(x, y - 200);
+    hand.hold((240, 400));
+    hand.put(240, 200);
     hand.lift();
     let left = hand.ui.take_desk_bids();
-    assert_ne!(format!("{sent:?}"), format!("{left:?}"), "a finger that slides off takes it back");
+    assert_ne!(format!("{sent:?}"), format!("{left:?}"), "a finger slid up takes it back");
     assert_eq!(hand.press(SECOND), None, "the side button held talks too");
     assert_eq!(format!("{:?}", hand.ui.take_desk_bids()), format!("{sent:?}"));
-    hand.tap(&Act::Back);
-    hand.tap(&Act::Back);
-    assert_eq!(hand.ui.desk.book.project_name(), None);
+    hand.tap(&Act::Type);
+    assert!(hand.ui.desk.page.is_typing);
+    hand.put(240, 200);
+    hand.lift();
+    assert!(!hand.ui.desk.page.is_typing, "a tap beside the keys puts them away");
+    hand.swipe_right();
+    assert_eq!((hand.ui.screen, hand.ui.front.column), (Some(Screen::Desk), Column::Chats));
+}
+
+#[test]
+fn talking_without_a_key_asks_for_it() {
+    for is_button in [false, true] {
+        let mut hand = Hand::new();
+        hand.keep(Kept::default().with(Service::Claude));
+        hand.open_thread();
+        if is_button {
+            assert_eq!(hand.press(SECOND), None);
+        } else {
+            hand.hold((240, 200));
+        }
+        assert!(hand.ui.take_desk_bids().is_empty(), "nothing is recorded that nobody writes down");
+        assert_eq!((hand.ui.screen, hand.ui.keying.subject), (Some(Screen::Key), Scan::Key));
+        hand.lift();
+        hand.wait(SECOND);
+        hand.swipe_right();
+        assert_eq!(hand.ui.screen, Some(Screen::DeskPage), "and leads back to the chat");
+    }
+}
+
+#[test]
+fn keys_are_told_apart() {
+    let mut hand = Hand::new();
+    let words = |hand: &Hand| Service::ALL.map(|service| hand.ui.key_word(service));
+    assert_eq!(words(&hand), ["Looking\u{2026}"; 2]);
+    let both = Kept::default().with(Service::Claude).with(Service::Gemini);
+    hand.keep(both);
+    assert_eq!(words(&hand), ["Set", "Set"]);
+    let left = Kept::default().with(Service::Claude);
+    let _ = hand.ui.take_key_report(&KeyReport::from_recheck(true, Some(left)), hand.now);
+    assert_eq!(words(&hand), ["Set", "Refused and removed"]);
+    hand.keep(both);
+    assert_eq!(words(&hand), ["Set", "Set"]);
+    hand.keep(left);
+    assert_eq!(words(&hand)[0], "Set");
 }
 
 #[test]
@@ -339,7 +513,7 @@ fn cards_cover_every_page() {
             hand.open_thread();
             hand.tap(&Act::Type);
         },
-        |hand| drop(hand.tap(&Act::Tab(Tab::Setup))),
+        Hand::pull_down,
         |hand| hand.ui.begin_scan(Scan::Desk),
         |hand| hand.ui.open_networks(),
     ];
@@ -364,16 +538,18 @@ fn cards_put_away_come_back_with_news() {
     let mut hand = Hand::new();
     hand.connect();
     hand.bring(r#"{"id":"a","title":"A","updated_at":1}"#);
-    hand.tap(&Act::Later("a".into()));
+    hand.tap(&Act::Dismiss("a".into()));
     assert!(hand.shows_card("a"), "a tap meant for what it covered does nothing");
     hand.wait(SECOND);
-    hand.tap(&Act::Later("a".into()));
+    let lower = |hand: &mut Hand| hand.swipe((240, 630 - hand.page().rise + 30), (240, 635), 500);
+    lower(&mut hand);
     assert!(!hand.shows_card("a"));
     assert_eq!(hand.ui.put_away_count(), 1);
     hand.bring(r#"{"id":"a","title":"A","updated_at":2}"#);
     assert!(hand.shows_card("a"));
     hand.wait(SECOND);
-    hand.tap(&Act::Later("a".into()));
+    lower(&mut hand);
+    hand.pull_down();
     hand.tap(&Act::Cards);
     assert!(hand.shows_card("a"));
 }
@@ -408,10 +584,7 @@ fn a_card_takes_what_is_typed() {
     hand.put(24, top + 20);
     hand.lift();
     hand.tap(&Act::Done);
-    assert_eq!(
-        hand.ui.house.panel.line(1),
-        Some(house::Line::Field { label: "Note", value: "q" })
-    );
+    assert_eq!(hand.ui.house.panel.line(1), Some(house::Line::Field { label: "Note", value: "q" }));
     assert!(hand.shows_card("a"));
 }
 
@@ -424,17 +597,30 @@ fn frames_drawn_over_match_whole_ones() {
     let mut back = None;
     for step in 0..6 {
         match step {
-            1 => hand.ui.scroll_by(90),
-            2 => hand.put(100, 300),
+            1 => drop(hand.ui.handle(Event::Wheel(-2), hand.now)),
+            2 => {
+                hand.put(400, 300);
+                hand.put(200, 300);
+            }
             3 => drop(hand.lift()),
             4 => hand.bring(r#"{"id":"a","title":"A","updated_at":1}"#),
             _ => hand.wait(SECOND),
         }
-        hand.ui.render_over(&mut Surface::new(&mut kept, 480, 640), hand.now, back);
-        back = Some(hand.ui.frame);
+        let kind = hand.ui.render_over(
+            &mut Surface::new(&mut kept, 480, 640, 480, PixelFormat::XRGB8888).unwrap(),
+            hand.now,
+            back,
+        );
+        back = Some(match kind {
+            FrameKind::New(serial) | FrameKind::Same(serial) => serial,
+        });
         let mut other = Hand::new();
         core::mem::swap(&mut other.ui.display_list, &mut hand.ui.display_list);
-        hand.ui.render_over(&mut Surface::new(&mut fresh, 480, 640), hand.now, None);
+        hand.ui.render_over(
+            &mut Surface::new(&mut fresh, 480, 640, 480, PixelFormat::XRGB8888).unwrap(),
+            hand.now,
+            None,
+        );
         core::mem::swap(&mut other.ui.display_list, &mut hand.ui.display_list);
         assert!(kept == fresh, "step {step}");
     }

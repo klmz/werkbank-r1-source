@@ -127,6 +127,8 @@ pub(crate) struct Standing {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Place {
     Projects,
+    // Every project with what stands in it, read one at a time.
+    Everything,
     Project(String),
     Thread { project: String, thread: u64 },
     Proposal { project: String, id: u64 },

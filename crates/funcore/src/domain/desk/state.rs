@@ -12,6 +12,8 @@ use core::time::Duration;
 const THREAD_S: u64 = 4;
 const LIST_S: u64 = 20;
 const RETRY_S: u64 = 30;
+// How old what stands in a project may grow while nothing new waits there.
+const STALE_S: u64 = 300;
 
 /// An order of the owner's.
 #[derive(Clone, PartialEq, Eq)]
@@ -71,12 +73,42 @@ impl Look {
     pub fn read(&self, answers: &[Vec<u8>]) -> Option<Found> {
         let text = |at: usize| core::str::from_utf8(answers.get(at)?).ok();
         let content = match &self.place {
-            Place::Projects => Content::Projects(read_projects(text(0)?)?),
+            Place::Projects | Place::Everything => Content::Projects(read_projects(text(0)?)?),
             Place::Project(_) => Content::Project(read_contents(text(0)?, text(1)?)?),
             Place::Thread { .. } => Content::Messages { is_whole: false, messages: read_messages(text(0)?)? },
             Place::Proposal { .. } => Content::Proposal(read_proposal(text(0)?)?),
         };
         Some(Found { place: self.place.clone(), content })
+    }
+}
+
+// The projects read one at a time, for the lists that span them all.
+#[derive(Default)]
+struct Round {
+    due: VecDeque<(String, u64)>,
+    // What waited in each when it was read, and when that was.
+    read: Vec<(String, u64, u64)>,
+}
+
+impl Round {
+    fn plan(&mut self, projects: &[Project], now_s: u64) {
+        self.read.retain(|(id, ..)| projects.iter().any(|project| project.id == *id));
+        let is_due = |project: &&Project| {
+            let read = self.read.iter().find(|(id, ..)| *id == project.id);
+            read.is_none_or(|(_, waited, at_s)| *waited != project.reviews || now_s >= at_s + STALE_S)
+        };
+        let mut due: Vec<_> =
+            projects.iter().filter(is_due).map(|project| (project.id.clone(), project.reviews)).collect();
+        // What waits for the owner comes first.
+        due.sort_by_key(|(_, reviews)| *reviews == 0);
+        self.due = due.into();
+    }
+
+    fn end(&mut self, now_s: u64) {
+        if let Some((id, reviews)) = self.due.pop_front() {
+            self.read.retain(|(known, ..)| *known != id);
+            self.read.push((id, reviews, now_s));
+        }
     }
 }
 
@@ -109,6 +141,7 @@ pub struct State {
     has_failed: bool,
     // The newest message told of the thread that shows.
     newest: u64,
+    round: Round,
     fault: Option<Fault>,
     report: Report,
 }
@@ -137,10 +170,20 @@ impl State {
         !self.is_busy && self.orders.is_empty()
     }
 
+    // What is looked at next: of every project, the first that is due.
+    fn target(&self) -> Option<Place> {
+        match self.place.as_ref()? {
+            Place::Everything => {
+                Some(self.round.due.front().map_or(Place::Projects, |(id, _)| Place::Project(id.clone())))
+            }
+            place => Some(place.clone()),
+        }
+    }
+
     fn look(&self) -> Option<Look> {
-        let place = self.place.clone()?;
+        let place = self.target()?;
         let asks = match &place {
-            Place::Projects => alloc::vec![Ask::Projects],
+            Place::Projects | Place::Everything => alloc::vec![Ask::Projects],
             Place::Project(id) => alloc::vec![Ask::Board(id.clone()), Ask::Threads(id.clone())],
             Place::Thread { project, thread } => {
                 alloc::vec![Ask::Messages { project: project.clone(), thread: *thread, after: self.newest }]
@@ -179,6 +222,7 @@ impl State {
             // A proposal is read as it was opened: an approval is of the revision that was read.
             (Place::Proposal { .. }, false) if self.looked_s.is_some() => return Err(None),
             (Place::Thread { .. }, false) => THREAD_S,
+            (Place::Project(_), false) if self.place == Some(Place::Everything) => 0,
             _ => LIST_S,
         };
         match self.looked_s.map_or(0, |looked_s| (looked_s + period).saturating_sub(now_s)) {
@@ -204,6 +248,7 @@ impl State {
     fn set_access(&mut self, access: Access) {
         self.report.standing = Some(access.standing());
         (self.access, self.is_read, self.looked_s, self.has_failed) = (access, true, None, false);
+        self.round = Round::default();
         self.set_fault(None);
     }
 
@@ -251,8 +296,14 @@ impl State {
         self.is_busy = false;
         match result {
             Ok(mut found) => {
-                if self.place.as_ref() != Some(&found.place) {
+                if self.target().as_ref() != Some(&found.place) {
                     return;
+                }
+                if self.place == Some(Place::Everything) {
+                    match &found.content {
+                        Content::Projects(projects) => self.round.plan(projects, now_s),
+                        _ => self.round.end(now_s),
+                    }
                 }
                 if let Content::Messages { is_whole, messages } = &mut found.content {
                     *is_whole = self.newest == 0;
@@ -262,8 +313,13 @@ impl State {
                 self.set_fault(None);
                 self.report.found.push(found);
             }
+            // One project werkbank does not tell of keeps none of the others back.
+            Err(Fault::Told(_)) if !self.round.due.is_empty() && self.place == Some(Place::Everything) => {
+                self.round.end(now_s);
+            }
             Err(fault) => {
                 (self.looked_s, self.has_failed) = (Some(now_s), true);
+                self.round.due.clear();
                 self.set_fault(Some(fault));
             }
         }
@@ -325,6 +381,41 @@ pub(in crate::domain::desk) mod tests {
         unpaired.end_read(Access::default());
         unpaired.want(Some(Place::Projects));
         assert_eq!(unpaired.next(0), Next::Wait(None), "nothing is asked before the device is paired");
+    }
+
+    #[test]
+    fn every_project_is_read_in_its_turn() {
+        let mut state = ready();
+        state.want(Some(Place::Everything));
+        let projects = |waiting: u64| {
+            let projects =
+                r#"{"projects":[{"id":"a","name":"A"},{"id":"b","name":"B","waiting":{"reviews":N,"questions":0}}]}"#;
+            [projects.replace('N', &format!("{waiting}")).into_bytes()]
+        };
+        let contents = [br#"{"reviews":[],"tickets":[]}"#.to_vec(), br#"{"threads":[]}"#.to_vec()];
+        let turn = |state: &mut State, now_s: u64, answers: &[Vec<u8>]| {
+            let look = look(state, now_s);
+            let place = look.place.clone();
+            state.end_look(Ok(look.read(answers).unwrap()), now_s);
+            place
+        };
+        assert_eq!(turn(&mut state, 0, &projects(1)), Place::Projects);
+        assert_eq!(turn(&mut state, 0, &contents), Place::Project("b".into()), "where a proposal waits comes first");
+        let refused = look(&mut state, 0);
+        assert_eq!(refused.place, Place::Project("a".into()));
+        state.end_look(Err(Fault::Told("No.".into())), 0);
+        assert_eq!(state.next(0), Next::Wait(Some(Duration::from_secs(LIST_S))), "one that refuses holds nothing up");
+        assert_eq!(state.take_report().found.len(), 2);
+        assert_eq!(turn(&mut state, LIST_S, &projects(1)), Place::Projects);
+        assert!(matches!(state.next(LIST_S), Next::Wait(_)), "nothing new waits");
+        assert_eq!(turn(&mut state, 2 * LIST_S, &projects(2)), Place::Projects);
+        assert_eq!(turn(&mut state, 2 * LIST_S, &contents), Place::Project("b".into()), "something new does");
+        assert_eq!(turn(&mut state, STALE_S, &projects(2)), Place::Projects);
+        assert_eq!(
+            turn(&mut state, STALE_S, &contents),
+            Place::Project("a".into()),
+            "and one that grew old is read anew"
+        );
     }
 
     #[test]
