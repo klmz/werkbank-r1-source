@@ -2,9 +2,9 @@ use super::act::{Act, Choice, Column, Slider};
 use super::page::Page;
 use super::setup::level_of;
 use super::shift::{COLUMNS, PAGE, SHADE, Way};
-use super::{Armed, Kind};
+use super::{Armed, Entry, Kind};
 use crate::base::time::NANOS_PER_SECOND;
-use crate::domain::keyboard::{Order, Stage};
+use crate::domain::keyboard::{Order, Sequence};
 use crate::domain::remote::Knob;
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Settings};
@@ -157,7 +157,7 @@ impl Ui {
     fn press_front(&mut self, now_ns: u64) {
         (self.front.button_ns, self.front.is_waking) = (Some(now_ns), false);
         if self.does_front_hear() && !self.is_speech_keyless() {
-            self.begin_front_talk();
+            self.begin_front_talk(now_ns + HOLD_TO_TALK_NS, now_ns);
         }
     }
 
@@ -195,7 +195,7 @@ impl Ui {
     fn does_front_hear(&self) -> bool {
         let is_heard = match self.screen {
             Some(Screen::DeskPage) => self.does_desk_hear(),
-            Some(Screen::Computer) => self.computer_stage() == Stage::Ready,
+            Some(Screen::Computer) => self.is_computer_paired(),
             Some(Screen::Remote) => self.does_house_hear(),
             _ => false,
         };
@@ -206,9 +206,9 @@ impl Ui {
         self.desk.page.voice.is_talking || self.computer.voice.is_talking || self.remote.speech.voice.is_talking
     }
 
-    fn begin_front_talk(&mut self) {
+    fn begin_front_talk(&mut self, due_ns: u64, now_ns: u64) {
         match self.screen {
-            Some(Screen::Computer) => self.computer.voice.listen(&mut self.computer.bids),
+            Some(Screen::Computer) => self.begin_computer_talk(due_ns, now_ns),
             Some(Screen::Remote) => self.begin_house_talk(),
             _ => self.desk.page.voice.listen(&mut self.desk.page.bids),
         }
@@ -216,6 +216,11 @@ impl Ui {
 
     fn end_talk(&mut self, is_sent: bool) {
         self.computer.is_hands_free = false;
+        if is_sent {
+            // A hold may end before the clock was looked at.
+            self.press_before(u64::MAX);
+        }
+        self.computer.before_due_ns = None;
         self.end_house_talk(is_sent);
         if is_sent {
             self.desk.page.voice.send(&mut self.desk.page.bids);
@@ -282,11 +287,11 @@ impl Ui {
         let is_due = |finger: &Finger| finger.hold_due().is_some_and(|due| now_ns >= due);
         let Some(mut finger) = self.front.finger.take_if(|finger| is_due(finger)) else { return };
         self.motions.stir_at(now_ns);
-        finger.mode = self.begin_hold(finger.act.as_ref(), finger.at.0);
+        finger.mode = self.begin_hold(finger.act.as_ref(), finger.at.0, now_ns);
         self.front.finger = Some(finger);
     }
 
-    fn begin_hold(&mut self, act: Option<&Act>, x: i32) -> Mode {
+    fn begin_hold(&mut self, act: Option<&Act>, x: i32, now_ns: u64) -> Mode {
         // On Home a finger that rests on a line is there for the line.
         let is_on_line = self.screen == Some(Screen::Remote) && act.is_some();
         if self.does_front_hear() && !is_on_line {
@@ -294,7 +299,7 @@ impl Ui {
                 self.scan_from_here(Scan::Key);
                 return Mode::Spent;
             }
-            self.begin_front_talk();
+            self.begin_front_talk(now_ns, now_ns);
             return Mode::Talking;
         }
         let Some(Act::Tile(sheet, row)) = act else { return Mode::Resting };
@@ -600,6 +605,7 @@ impl Ui {
             Act::Forget(_)
                 | Act::Keyboard(Order::Forget)
                 | Act::ForgetNetwork
+                | Act::RemoveProgram
                 | Act::Restart
                 | Act::PowerOff
                 | Act::Setting(Setting::OldInterface)
@@ -632,10 +638,17 @@ impl Ui {
             Act::Approve => self.ask_desk_pin(),
             Act::Column(column) => self.show_column(column),
             Act::Keyboard(order) => self.ask_keyboard(order),
-            Act::Feedback if self.is_speech_keyless() => self.scan_from_here(Scan::Key),
-            Act::Feedback => self.begin_feedback(),
+            Act::Talk if self.is_speech_keyless() => self.scan_from_here(Scan::Key),
+            Act::Talk => self.begin_hands_free(now_ns),
             Act::Said => self.end_talk(true),
             Act::Retype => self.type_words(),
+            Act::Use(at) => self.use_program(at),
+            Act::NewProgram => self.add_new_program(),
+            Act::NameProgram => self.name_program(),
+            Act::RemoveProgram => self.remove_program(),
+            Act::Chord(moment, chord) => self.change_keys(moment, |keys| keys.set_last(chord)),
+            Act::NextChord(moment) => self.change_keys(moment, Sequence::go_on),
+            Act::DropChord(moment) => self.change_keys(moment, Sequence::drop_last),
             Act::Digit(digit) => self.type_digit(digit, now_ns),
             Act::Erase => {
                 if let Some(id) = self.keys_up() {
@@ -696,7 +709,7 @@ impl Ui {
                 self.touch_dial(now_ns, |panel| panel.set_option(row, at));
                 self.settle_remote_turn(now_ns);
             }
-            Some(Choice::Tile(..)) => {}
+            Some(Choice::Tile(..) | Choice::Programs | Choice::Program | Choice::Chord(_)) => {}
             Some(Choice::Card(anchor)) => {
                 if let Some(line) = self.house.panel.find(&anchor) {
                     self.house.panel.set_option(line, at);
@@ -710,11 +723,15 @@ impl Ui {
         }
     }
 
-    fn close_sheet(&mut self) {
-        if self.front.typing.take().is_some() {
+    pub(super) fn close_sheet(&mut self) {
+        let typed = self.front.typing.take();
+        if typed.is_some() {
             self.front.keys.take_text();
         }
-        self.front.choice = None;
+        // A program that is named shows again.
+        if typed != Some(Entry::Program) {
+            self.front.choice = None;
+        }
     }
 
     // Goes back from a page to the one under it.

@@ -1,5 +1,6 @@
 //! Text as the keys a computer's keyboard types it by.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 /// The bytes of a report: the modifiers, one that is reserved, and up to six keys that are down.
@@ -22,6 +23,7 @@ pub(super) const REPORT_MAP: [u8; 65] = [
 const SHIFT: u8 = 0x02;
 const ENTER: u8 = 0x28;
 const ESCAPE: u8 = 0x29;
+const TAB: u8 = 0x2B;
 const SPACE: u8 = 0x2C;
 // The keys of a US keyboard from the one of `1` on that type no letter, each with what it types alone and with shift.
 const SIGNS: [(u8, char, char); 21] = [
@@ -96,9 +98,120 @@ pub enum Layout {
 /// A key a computer is told of by itself.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
+    // Any sign a US keyboard types.
     Letter(char),
     Enter,
     Escape,
+    Tab,
+}
+
+// The keys a chord's text and its name on the screen call by more than their sign.
+const NAMED: [(Key, &str, &str); 4] = [
+    (Key::Enter, "enter", "Enter"),
+    (Key::Escape, "escape", "Escape"),
+    (Key::Tab, "tab", "Tab"),
+    (Key::Letter(' '), "space", "Space"),
+];
+
+/// A key held while another is pressed, by its bit in a report.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Modifier {
+    Control = 0x01,
+    Shift = 0x02,
+    Option = 0x04,
+    Command = 0x08,
+}
+
+impl Modifier {
+    pub(crate) const ALL: [Modifier; 4] = [Modifier::Command, Modifier::Control, Modifier::Option, Modifier::Shift];
+
+    /// What stands on the key.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Modifier::Control => "Ctrl",
+            Modifier::Shift => "Shift",
+            Modifier::Option => "Option",
+            Modifier::Command => "Cmd",
+        }
+    }
+}
+
+/// Keys pressed together: one at most, with the modifiers held; without either, nothing.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Chord {
+    pub(crate) key: Option<Key>,
+    modifiers: u8,
+}
+
+impl From<Key> for Chord {
+    fn from(key: Key) -> Chord {
+        Chord { key: Some(key), modifiers: 0 }
+    }
+}
+
+impl Chord {
+    pub(crate) const fn has(self, modifier: Modifier) -> bool {
+        self.modifiers & modifier as u8 != 0
+    }
+
+    /// The chord with that key in place of its own.
+    pub(crate) const fn with(self, key: Key) -> Chord {
+        Chord { key: Some(key), ..self }
+    }
+
+    /// The chord with the modifier the other way.
+    pub(crate) const fn toggled(self, modifier: Modifier) -> Chord {
+        Chord { modifiers: self.modifiers ^ modifier as u8, ..self }
+    }
+
+    // Its parts one by one, a sign in capitals.
+    fn join(self, between: &str) -> String {
+        let mut text = String::new();
+        let modifiers = Modifier::ALL.into_iter().filter(|modifier| self.has(*modifier)).map(Modifier::name);
+        for name in modifiers.chain(self.key.and_then(Key::name)) {
+            text.push_str(if text.is_empty() { "" } else { between });
+            text.push_str(name);
+        }
+        if let Some(Key::Letter(sign)) = self.key.filter(|key| key.name().is_none()) {
+            text.push_str(if text.is_empty() { "" } else { between });
+            text.push(sign.to_ascii_uppercase());
+        }
+        text
+    }
+
+    /// What it is called on the screen.
+    pub(crate) fn name(self) -> String {
+        self.join(" + ")
+    }
+
+    /// Its text in a file.
+    pub(crate) fn to_text(self) -> String {
+        self.join(" ").to_ascii_lowercase()
+    }
+
+    /// Reads that text; what it does not know is left out.
+    pub(crate) fn parse(text: &str) -> Chord {
+        let mut chord = Chord::default();
+        for word in text.split_whitespace() {
+            let modifier = Modifier::ALL.into_iter().find(|modifier| modifier.name().eq_ignore_ascii_case(word));
+            let named = NAMED.iter().find(|named| named.1 == word).map(|named| named.0);
+            let mut signs = word.chars();
+            match (modifier, named, signs.next(), signs.next()) {
+                (Some(modifier), ..) => chord.modifiers |= modifier as u8,
+                (None, Some(key), ..) => chord.key = Some(key),
+                (None, None, Some(sign), None) if stroke(sign).is_some() => chord.key = Some(Key::Letter(sign)),
+                _ => {}
+            }
+        }
+        chord
+    }
+}
+
+impl Key {
+    /// What stands on a key that types no sign to go by.
+    pub(crate) fn name(self) -> Option<&'static str> {
+        NAMED.iter().find(|named| named.0 == self).map(|named| named.2)
+    }
 }
 
 // The key that types a sign on a US keyboard, with its modifiers.
@@ -166,14 +279,18 @@ pub(crate) fn type_text(text: &str, layout: Layout) -> Vec<Report> {
     reports
 }
 
-/// The report of a key held down.
-pub(crate) fn press(key: Key) -> Option<Report> {
-    let (modifiers, code) = match key {
-        Key::Letter(letter) => stroke(letter)?,
-        Key::Enter => (0, ENTER),
-        Key::Escape => (0, ESCAPE),
+/// The reports that press a chord, each held a while: the modifiers go down first, as a hand does it.
+pub(crate) fn press(chord: Chord) -> Vec<Report> {
+    let stroke = match chord.key {
+        Some(Key::Letter(sign)) => stroke(sign),
+        Some(Key::Enter) => Some((0, ENTER)),
+        Some(Key::Escape) => Some((0, ESCAPE)),
+        Some(Key::Tab) => Some((0, TAB)),
+        None => None,
     };
-    Some([modifiers, 0, code, 0, 0, 0, 0, 0])
+    let held = (chord.modifiers != 0).then_some((chord.modifiers, 0));
+    let pressed = stroke.map(|(modifiers, code)| (modifiers | chord.modifiers, code));
+    held.into_iter().chain(pressed).map(|(modifiers, code)| [modifiers, 0, code, 0, 0, 0, 0, 0]).collect()
 }
 
 #[cfg(test)]
@@ -233,9 +350,34 @@ mod tests {
 
     #[test]
     fn single_keys() {
-        assert_eq!(press(Key::Letter('b')), Some([0, 0, 0x05, 0, 0, 0, 0, 0]));
-        assert_eq!([Key::Enter, Key::Escape].map(|key| press(key).unwrap()[2]), [ENTER, ESCAPE]);
-        assert_eq!(press(Key::Letter('\u{1F600}')), None);
+        let codes = |chord: Chord| press(chord).iter().map(|report| (report[0], report[2])).collect::<Vec<_>>();
+        assert_eq!(codes(Key::Letter('b').into()), [(0, 0x05)]);
+        assert_eq!([Key::Enter, Key::Escape, Key::Tab].map(|key| codes(key.into())[0].1), [ENTER, ESCAPE, TAB]);
+        assert!(codes(Key::Letter('\u{1F600}').into()).is_empty() && codes(Chord::default()).is_empty());
+        let chord = Chord::from(Key::Letter('k')).toggled(Modifier::Command);
+        assert_eq!(codes(chord), [(0x08, 0), (0x08, 0x0E)], "the modifier goes down first");
+    }
+
+    #[test]
+    fn chords_kept() {
+        let base = Chord::default();
+        let command = base.toggled(Modifier::Command);
+        for (chord, name, text) in [
+            (base, "", ""),
+            (Key::Enter.into(), "Enter", "enter"),
+            (command, "Cmd", "cmd"),
+            (
+                Chord { key: Some(Key::Letter('k')), ..command }.toggled(Modifier::Shift),
+                "Cmd + Shift + K",
+                "cmd shift k",
+            ),
+            (Chord { key: Some(Key::Letter(' ')), ..base }.toggled(Modifier::Option), "Option + Space", "option space"),
+        ] {
+            assert_eq!((chord.name().as_str(), chord.to_text().as_str()), (name, text));
+            assert_eq!(Chord::parse(text), chord);
+        }
+        assert_eq!(command.toggled(Modifier::Command), base);
+        assert_eq!(Chord::parse("hyper \u{1F600} enter\n"), Key::Enter.into());
     }
 
     #[test]

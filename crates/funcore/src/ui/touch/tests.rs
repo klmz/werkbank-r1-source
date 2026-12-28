@@ -1,4 +1,4 @@
-use super::act::{Act, Choice, Column, Leaf};
+use super::act::{Act, Choice, Column, Leaf, Moment};
 use super::page::{Look, MARGIN, Page, Part};
 use super::*;
 use crate::ai::key::{Kept, Report as KeyReport, Service};
@@ -12,11 +12,11 @@ use crate::domain::remote::{Link, Next, Order as RemoteOrder, Row, State as Remo
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Settings};
 use crate::domain::voice::{Bid, Phase};
-use crate::hw::bluetooth::keys::{Key as BluetoothKey, Layout};
+use crate::hw::bluetooth::keys::{Chord, Key as BluetoothKey, Layout, Modifier};
 use crate::hw::power::Power;
 use crate::input::Event;
 use crate::ui::screen::action::Action;
-use crate::ui::screen::computer::KEPT_NS;
+use crate::ui::screen::computer::{AWAY_NS, KEPT_NS, LATE_NS};
 use crate::ui::{FrameKind, Surface};
 use alloc::boxed::Box;
 use alloc::{format, vec};
@@ -727,8 +727,14 @@ fn feedback_is_said_and_typed() {
     let mut hand = Hand::new();
     hand.open_computer();
     hand.stand(Stage::Ready, true);
-    hand.tap(&Act::Feedback);
-    assert_eq!(hand.ui.take_keyboard_orders(), [KeyboardOrder::Press(BluetoothKey::Letter('b'))]);
+    hand.tap(&Act::Choose(Choice::Programs));
+    hand.wait(SECOND);
+    hand.tap(&Act::Use(Some(0)));
+    hand.wait(SECOND);
+    hand.ui.take_keyboard_orders();
+    hand.tap(&Act::Talk);
+    let form = KeyboardOrder::Press(BluetoothKey::Letter('b').into());
+    assert_eq!(hand.ui.take_keyboard_orders(), core::slice::from_ref(&form));
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen]);
     hand.tap(&Act::Said);
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Send]);
@@ -738,15 +744,115 @@ fn feedback_is_said_and_typed() {
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send], "a hold types where the cursor is");
     hand.hear("And red.");
     let typed = |words: &str| KeyboardOrder::Type(words.into());
-    assert_eq!(hand.ui.take_keyboard_orders(), [typed("The bridge is too high."), typed(" And red.")]);
-    hand.tap(&Act::Keyboard(KeyboardOrder::Press(BluetoothKey::Enter)));
+    assert_eq!(hand.ui.take_keyboard_orders(), [typed("The bridge is too high."), form, typed("And red.")]);
+    hand.tap(&Act::Keyboard(KeyboardOrder::Press(BluetoothKey::Enter.into())));
     hand.ui.take_keyboard_orders();
     hand.stand(Stage::Waiting, true);
     hand.hear("Lost?");
     assert!(hand.ui.take_keyboard_orders().is_empty(), "what the computer cannot take waits");
+    hand.now += LATE_NS;
     hand.stand(Stage::Ready, true);
+    assert!(hand.ui.take_keyboard_orders().is_empty(), "too long for it to be typed by itself");
     hand.tap(&Act::Retype);
     assert_eq!(hand.ui.take_keyboard_orders(), [typed("Lost?")]);
+}
+
+#[test]
+fn what_is_said_too_early_is_typed_once_the_computer_is_there() {
+    let mut hand = Hand::new();
+    hand.open_computer();
+    hand.stand(Stage::Ready, true);
+    hand.tap(&Act::Choose(Choice::Programs));
+    hand.wait(SECOND);
+    hand.tap(&Act::Use(Some(0)));
+    hand.wait(SECOND);
+    hand.ui.take_keyboard_orders();
+    let there = hand.ui.computer.standing.clone().unwrap();
+    let stand = |hand: &mut Hand, stage: Stage| {
+        let standing = Some(Standing { stage, ..there.clone() });
+        let _ = hand.ui.take_keyboard_report(KeyboardReport { standing });
+        hand.wait(MS);
+    };
+    stand(&mut hand, Stage::Waiting);
+    assert_eq!(hand.press(SECOND), None);
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send], "it listens all the same");
+    hand.hear("Too early.");
+    assert!(hand.ui.take_keyboard_orders().is_empty());
+    stand(&mut hand, Stage::Ready);
+    let form = KeyboardOrder::Press(BluetoothKey::Letter('b').into());
+    assert_eq!(hand.ui.take_keyboard_orders(), [form, KeyboardOrder::Type("Too early.".into())]);
+    hand.wait(SECOND);
+    assert!(hand.ui.take_keyboard_orders().is_empty(), "once");
+}
+
+#[test]
+fn a_program_has_its_keys() {
+    let mut hand = Hand::new();
+    hand.open_computer();
+    hand.stand(Stage::Ready, true);
+    hand.tap(&Act::Choose(Choice::Programs));
+    hand.wait(SECOND);
+    hand.tap(&Act::NewProgram);
+    hand.wait(SECOND);
+    hand.tap(&Act::Choose(Choice::Chord(Moment::Before)));
+    hand.wait(SECOND);
+    let command = Chord::default().toggled(Modifier::Command);
+    let both = command.with(BluetoothKey::Tab);
+    let enter = Chord::from(BluetoothKey::Enter);
+    hand.tap(&Act::Chord(Moment::Before, command));
+    hand.tap(&Act::Chord(Moment::Before, both));
+    hand.tap(&Act::Choose(Choice::Program));
+    hand.wait(SECOND);
+    hand.tap(&Act::NameProgram);
+    hand.wait(SECOND);
+    hand.ui.front.keys.set_text("Claude");
+    hand.tap(&Act::Done);
+    hand.wait(SECOND);
+    assert_eq!(hand.ui.front.choice, Some(Choice::Program), "back to what was named");
+    hand.tap(&Act::Choose(Choice::Chord(Moment::After)));
+    hand.wait(SECOND);
+    hand.tap(&Act::Chord(Moment::After, BluetoothKey::Tab.into()));
+    hand.tap(&Act::NextChord(Moment::After));
+    hand.tap(&Act::Chord(Moment::After, enter));
+    let last = hand.ui.take_keyboard_orders().pop();
+    assert_eq!(last, Some(KeyboardOrder::Programs(hand.ui.programs().clone())), "what shows is kept");
+    assert_eq!(hand.ui.programs().chosen().map(|program| program.name.as_str()), Some("Claude"));
+    hand.tap(&Act::Choose(Choice::Program));
+    hand.wait(SECOND);
+    hand.tap(&Act::CloseSheet);
+    hand.wait(SECOND);
+
+    let (before, after) = (KeyboardOrder::Press(both), KeyboardOrder::Press(enter));
+    let typed = |words: &str| KeyboardOrder::Type(words.into());
+    assert_eq!(hand.press(50 * MS), Some(Action::Sleep));
+    assert!(hand.ui.take_keyboard_orders().is_empty(), "a short press is no talk");
+    hand.ui.note_wake(hand.now, false);
+    hand.hold((240, 560));
+    assert_eq!(hand.ui.take_keyboard_orders(), core::slice::from_ref(&before), "as the talk begins");
+    hand.lift();
+    hand.hear("Hello.");
+    assert_eq!(
+        hand.ui.take_keyboard_orders(),
+        [typed("Hello."), KeyboardOrder::Press(BluetoothKey::Tab.into()), after],
+        "the keys after, one by one"
+    );
+    hand.tap(&Act::Retype);
+    assert_eq!(hand.ui.take_keyboard_orders(), [typed("Hello.")], "typed again, nothing is sent again");
+    hand.ui.handle(Event::PttDown, hand.now);
+    hand.wait(SECOND);
+    assert_eq!(hand.ui.take_keyboard_orders(), [before], "the button held");
+    hand.ui.handle(Event::PttUp, hand.now);
+    hand.wait(MS);
+
+    hand.tap(&Act::Choose(Choice::Programs));
+    hand.wait(SECOND);
+    hand.tap(&Act::Use(None));
+    hand.wait(SECOND);
+    hand.ui.take_keyboard_orders();
+    hand.hold((240, 560));
+    hand.lift();
+    hand.hear("Hi.");
+    assert_eq!(hand.ui.take_keyboard_orders(), [typed("Hi.")], "without a program the words alone");
 }
 
 #[test]
@@ -754,13 +860,13 @@ fn the_button_ends_feedback() {
     let mut hand = Hand::new();
     hand.open_computer();
     hand.stand(Stage::Ready, true);
-    hand.tap(&Act::Feedback);
+    hand.tap(&Act::Talk);
     assert_eq!(hand.press(50 * MS), None, "it does not turn the screen off");
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send]);
     assert_eq!(hand.press(SECOND), None);
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send], "held it talks");
     hand.wait(MS);
-    hand.tap(&Act::Feedback);
+    hand.tap(&Act::Talk);
     hand.swipe_right();
     assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Drop], "leaving the page takes it back");
     assert!(!hand.ui.is_keyboard_wanted());
@@ -777,7 +883,14 @@ fn a_dark_screen_keeps_the_computer() {
     hand.stand(Stage::Ready, true);
     assert_eq!(hand.press(50 * MS), Some(Action::Sleep));
     assert!(hand.ui.is_keyboard_wanted() && !hand.ui.is_dictation_wanted());
-    hand.now += KEPT_NS - SECOND;
+    hand.stand(Stage::Waiting, true);
+    hand.ui.let_go_kept(hand.now);
+    hand.now += AWAY_NS - SECOND;
+    hand.ui.let_go_kept(hand.now);
+    assert!(hand.ui.is_keyboard_wanted(), "a connection that broke may come back");
+    hand.stand(Stage::Ready, true);
+    hand.ui.let_go_kept(hand.now);
+    hand.now += KEPT_NS - AWAY_NS;
     hand.ui.let_go_kept(hand.now);
     hand.ui.take_dictation_bids();
     assert_eq!(hand.ui.handle(Event::PttDown, hand.now), Some(Action::Wake));

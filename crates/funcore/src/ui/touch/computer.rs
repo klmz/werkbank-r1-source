@@ -7,7 +7,7 @@ use crate::hw::bluetooth::keys::Key;
 use crate::ui::Ui;
 
 // The one button that is found without looking.
-const FEEDBACK: i32 = 168;
+const TALK: i32 = 128;
 
 impl Ui {
     /// The computer the device types on, or how to pair with one.
@@ -59,15 +59,19 @@ impl Ui {
         };
         stack.y = 20;
         stack.text(Size::Small, word, colour);
-        stack.y += GAP;
-        let is_free = is_ready && !self.computer.voice.is_talking;
+        stack.y += 4;
+        // What is said before the computer is there is typed once it is.
+        let may_talk = !self.computer.voice.is_talking;
+        let is_free = is_ready && may_talk;
         let ready = |act: Act| is_free.then_some(act);
-        let feedback = Rect::new(MARGIN, stack.y, stack.width, FEEDBACK);
-        stack.button_at(feedback, "Feedback", Tone::Strong, ready(Act::Feedback));
-        stack.y += FEEDBACK + GAP;
+        self.add_program(stack, may_talk);
+        stack.y += GAP;
+        let talk = Rect::new(MARGIN, stack.y, stack.width, TALK);
+        stack.button_at(talk, "Talk", Tone::Strong, may_talk.then_some(Act::Talk));
+        stack.y += TALK + GAP;
         let half = (stack.width - GAP) / 2;
         for (x, word, key) in [(MARGIN, "Enter", Key::Enter), (MARGIN + half + GAP, "Escape", Key::Escape)] {
-            let act = ready(Act::Keyboard(Order::Press(key)));
+            let act = ready(Act::Keyboard(Order::Press(key.into())));
             stack.button_at(Rect::new(x, stack.y, half, BUTTON), word, Tone::Plain, act);
         }
         stack.y += BUTTON + GAP;

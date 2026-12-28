@@ -8,18 +8,34 @@ It is the fourth column of [Touch](touch.md), to the right of Chats. Without a c
 
 | Part | Does |
 |---|---|
-| `Feedback` | presses `B`, which opens the form for feedback in the owner's game HOFSTAD, and listens; a tap at the foot ends it and types what was said |
-| `Enter`, `Escape` | press that key: in HOFSTAD they send the form and close it |
+| the program at the top | leads to the others, see below |
+| `Talk` | listens without a hold; a tap at the foot ends it and types what was said |
+| `Enter`, `Escape` | press that key |
 | a finger held anywhere, or the button held | records, and types on letting go; sliding up first throws it away |
 | `Type it again` | types the last words once more; `Type it now` where the computer was not there to take them |
 
 Gemini writes the words down, as in a chat ([Services](services.md)). Words that follow one another are kept apart by a space, until a key is pressed.
 
+## Before the computer is there
+
+The page listens as soon as a computer is paired, connected or not. What is said too early is typed by itself where the computer comes within 30 seconds (`LATE_NS`), the program's keys around it; after that `Type it now` does it, as the cursor may stand elsewhere by then.
+
+## Programs
+
+What is pressed around the words differs by the program on the computer, so each has its own (`Programs`): `Before talking`, pressed as a hold or `Talk` begins, and `After typing`, pressed once the words are typed. Either is up to six steps (`Sequence`), each one key with or without `Cmd`, `Ctrl`, `Option` and `Shift` (`Chord`), or nothing; the program gets 100 ms after each (`REST_NS`). `Just type` is always there and presses neither.
+
+The first is HOFSTAD, the owner's game, where `B` opens the form for feedback. `New` adds one, up to 12; `Change it` sets the chosen one's keys and name or removes it.
+
+- The button pressed too short for a hold presses nothing (`Computer::before_due_ns`).
+- Words that wait for the computer are followed by the key when `Type it now` types them; `Type it again` presses none, so that nothing is sent twice.
+
+They lie in `.r1metal/keyboard/programs`: the number of the chosen one or `none`, then a line each with the keys before, the keys after and the name, tabs between them (`cmd k, enter`).
+
 `Pairing and keys` in the settings holds the `Keyboard layout` and `Forget the computer`, which takes a second tap.
 
 ## With the screen off
 
-Where a computer is connected or pairs as the screen goes off on the page, by itself, the button or a swipe, it is kept for 30 minutes (`KEPT_NS`): the device sleeps but does not suspend, as the keyboard's part is not off (`Ui::is_keyboard_wanted`). It ends sooner where the computer leaves. The button lights the screen on the page again; held from the dark, it records from the press (`Ui::press_kept`), and let go at once it does no more than light the screen.
+Where a computer is connected or pairs as the screen goes off on the page, by itself, the button or a swipe, it is kept for 30 minutes (`KEPT_NS`): the device sleeps but does not suspend, as the keyboard's part is not off (`Ui::is_keyboard_wanted`). It ends sooner where the computer stays away for 3 minutes (`AWAY_NS`); a connection that breaks for a moment changes nothing. The button lights the screen on the page again; held from the dark, it records from the press (`Ui::press_kept`), and let go at once it does no more than light the screen.
 
 Kept, the processor stays up. The nearest state measured draws 50 mA, with the panel lit up but its light off ([Power](../hardware/power.md#draw)): so about 25 mAh for the whole 30 minutes, 2.5 % of a 1000 mAh cell, against 1.8 mAh suspended. The blanked panel lowers it and the chip's connection raises it, neither measured.
 Not: the computer kept through a suspend, which the chip may be able to and nobody has tried on the R1.

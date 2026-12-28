@@ -196,6 +196,7 @@ impl Ui {
     // The options of what was touched, on a sheet over its page.
     pub(super) fn choice_sheet(&self) -> Option<Page> {
         let (title, options) = match self.front.choice.as_ref()? {
+            choice @ (Choice::Programs | Choice::Program | Choice::Chord(_)) => return self.program_sheet(choice),
             Choice::Tile(sheet, row) => {
                 if *sheet != self.remote.panel.sheet() || self.screen != Some(Screen::Remote) {
                     return None;

@@ -1,4 +1,4 @@
-use super::{BOND_FILE, LAYOUT_FILE, NAME, Order, Stage, Standing};
+use super::{BOND_FILE, LAYOUT_FILE, NAME, Order, PROGRAMS_FILE, Programs, Stage, Standing};
 use crate::base::time::NANOS_PER_SECOND;
 use crate::hw::bluetooth::att::{HID_SERVICE, Table};
 use crate::hw::bluetooth::hci::{self, ADDRESS_BYTES, NEW_CONTROLLER, Packets};
@@ -18,6 +18,8 @@ const START_NS: u64 = 15 * NANOS_PER_SECOND;
 // How long a key is down as part of a text, and pressed by itself, long enough for a game that looks at its keys once a frame.
 const STROKE_NS: u64 = 8 * MS;
 const PRESS_NS: u64 = 60 * MS;
+// How long a program gets to do what such a key asks before the next one or the words.
+const REST_NS: u64 = 100 * MS;
 const FULL_NS: u64 = 10 * MS;
 // How often the connection's security is looked at until the computer takes what is typed.
 const LOOK_NS: u64 = 250 * MS;
@@ -105,6 +107,7 @@ pub struct Session {
     is_closed: bool,
     bond: Bond,
     layout: Layout,
+    programs: Programs,
     steps: VecDeque<Step>,
     packets: Packets,
     // The last command the kernel gave the chip, and the last one the chip answered.
@@ -150,8 +153,8 @@ fn wait_until(until_ns: u64, now_ns: u64) -> Duration {
 }
 
 impl Session {
-    /// The session with what its two files keep.
-    pub fn new(bond: &str, layout: &str) -> Session {
+    /// The session with what its files keep.
+    pub fn new(bond: &str, layout: &str, programs: &str) -> Session {
         let is_international = layout.trim() == to_layout_text(Layout::UsInternational);
         Session {
             phase: Phase::Off,
@@ -159,6 +162,7 @@ impl Session {
             is_closed: false,
             bond: Bond::parse(bond),
             layout: if is_international { Layout::UsInternational } else { Layout::Us },
+            programs: Programs::parse(programs),
             steps: VecDeque::new(),
             packets: Packets::default(),
             told: None,
@@ -231,12 +235,16 @@ impl Session {
                 self.layout = layout;
                 self.steps.push_back(Step::Keep(LAYOUT_FILE, Some(to_layout_text(layout).into())));
             }
+            Order::Programs(programs) => {
+                self.steps.push_back(Step::Keep(PROGRAMS_FILE, Some(programs.to_text())));
+                self.programs = programs;
+            }
             // What nobody takes is not typed later, into whatever shows then.
             Order::Press(_) | Order::Type(_) if !self.is_ready() => {}
-            Order::Press(key) => {
-                if let Some(report) = keys::press(key) {
-                    self.strokes.extend([(report, PRESS_NS), (RELEASED, STROKE_NS)]);
-                }
+            Order::Press(chord) => {
+                let reports = keys::press(chord);
+                let release = (!reports.is_empty()).then_some((RELEASED, REST_NS));
+                self.strokes.extend(reports.into_iter().map(|report| (report, PRESS_NS)).chain(release));
             }
             Order::Type(text) => {
                 let reports = keys::type_text(&text, self.layout);
@@ -286,7 +294,7 @@ impl Session {
             Phase::Running(_) if self.shown == Some(false) => Stage::Waiting,
             _ => Stage::Starting,
         };
-        Standing { stage, is_paired: !self.bond.is_none(), layout: self.layout }
+        Standing { stage, is_paired: !self.bond.is_none(), layout: self.layout, programs: self.programs.clone() }
     }
 
     /// Takes how the ports' opening went, with the address the factory gave the chip where it is known.
@@ -660,7 +668,7 @@ mod tests {
 
     impl Bench {
         fn new(bond: &str) -> Bench {
-            Bench { session: Session::new(bond, ""), now: SECOND, done: Vec::new(), connection: 0, is_stuck: false }
+            Bench { session: Session::new(bond, "", ""), now: SECOND, done: Vec::new(), connection: 0, is_stuck: false }
         }
 
         fn wish(&mut self, is_wanted: bool, orders: &[Order]) {
@@ -762,13 +770,13 @@ mod tests {
         bench.encrypt();
         assert_eq!((bench.stage(), bench.session.standing().is_paired), (Stage::Ready, true));
         bench.done.clear();
-        bench.wish(true, &[Order::Press(Key::Letter('b')), Order::Type("hi".into())]);
+        bench.wish(true, &[Order::Press(Key::Letter('b').into()), Order::Type("hi".into())]);
         let mut typed = Vec::new();
         while let Some(limit) = bench.run() {
             bench.now += limit.as_nanos() as u64;
             typed.push(limit.as_millis());
         }
-        assert_eq!(typed, [60, 8, 8, 8, 8]);
+        assert_eq!(typed, [60, 100, 8, 8, 8]);
         let reports = bench.done.iter().filter(|step| matches!(step, Step::Write(Port::Computer, _))).count();
         assert_eq!(reports, 5);
         bench.wish(false, &[]);
@@ -919,10 +927,10 @@ mod tests {
         bench.wish(true, &[Order::Layout(Layout::UsInternational)]);
         bench.run();
         assert!(bench.done.contains(&Step::Keep(LAYOUT_FILE, Some("us-international".into()))));
-        assert_eq!(Session::new("", "us-international\n").layout, Layout::UsInternational);
+        assert_eq!(Session::new("", "us-international\n", "").layout, Layout::UsInternational);
         bench.connect();
         bench.encrypt();
-        bench.wish(true, &[Order::Press(Key::Enter)]);
+        bench.wish(true, &[Order::Press(Key::Enter.into())]);
         let mut steps = core::iter::repeat_with(|| bench.session.next_step(bench.now));
         let first = steps.find(|step| matches!(step, Step::Write(Port::Computer, _))).unwrap();
         bench.session.put_back(bench.now);

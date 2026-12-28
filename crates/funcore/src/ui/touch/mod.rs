@@ -8,6 +8,7 @@ mod finger;
 mod flow;
 mod home;
 mod page;
+mod program;
 mod setup;
 mod shift;
 mod typed;
@@ -91,6 +92,14 @@ enum Kind {
     Typing,
 }
 
+// What the keys over a page are up for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Entry {
+    Card(Typing),
+    // The name of the chosen program.
+    Program,
+}
+
 pub(super) struct Front {
     is_on: bool,
     column: Column,
@@ -125,7 +134,7 @@ pub(super) struct Front {
     put_away: Vec<(String, u64)>,
     // The card on show, since when.
     card: Option<(String, u64)>,
-    typing: Option<Typing>,
+    typing: Option<Entry>,
     pub(super) keys: Keyboard,
     // A card came while the device slept, which it wakes for.
     is_wake_due: bool,
@@ -347,7 +356,13 @@ impl Ui {
     pub(in crate::ui) fn front_due(&self) -> Option<u64> {
         let armed = self.front.armed.as_ref().map(|armed| armed.at_ns + ARMED_NS);
         let held = self.front.finger.as_ref().and_then(Finger::hold_due);
-        armed.into_iter().chain(held).chain(self.working_due()).min().filter(|_| self.is_touch())
+        armed
+            .into_iter()
+            .chain(held)
+            .chain(self.computer.before_due_ns)
+            .chain(self.working_due())
+            .min()
+            .filter(|_| self.is_touch())
     }
 
     pub(in crate::ui) fn tick_front(&mut self, now_ns: u64) {
@@ -363,6 +378,8 @@ impl Ui {
             self.motions.stir_at(now_ns);
         }
         self.hold_finger(now_ns);
+        self.press_before(now_ns);
+        self.type_late(now_ns);
         self.pick_card(now_ns);
         self.follow_front(now_ns);
         let mut glide = core::mem::take(&mut self.front.glide);
@@ -439,7 +456,8 @@ impl Ui {
         let last = core::mem::replace(&mut self.front.page, page);
         self.begin_shift(last, now_ns);
         self.ready_beside();
-        let choice = if self.front.choice.is_some() { self.choice_sheet() } else { None };
+        let has_choice = self.front.choice.is_some() && self.front.typing.is_none();
+        let choice = if has_choice { self.choice_sheet() } else { None };
         let kind = if choice.is_some() { Kind::Choice } else { Kind::Card };
         let sheet = choice.or_else(|| self.card_sheet(&mut flows));
         let kind = if self.front.typing.is_some() { Kind::Typing } else { kind };

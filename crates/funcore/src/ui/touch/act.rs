@@ -3,6 +3,7 @@ use crate::domain::keyboard::Order;
 use crate::domain::remote::Row;
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Start};
+use crate::hw::bluetooth::keys::Chord;
 use alloc::string::String;
 
 /// The pages that stand side by side, a swipe apart.
@@ -55,6 +56,17 @@ pub(super) enum Choice {
     Tile(usize, Row),
     Card(CardLine),
     Boards,
+    // The programs on the computer, the chosen one, and the keys pressed there.
+    Programs,
+    Program,
+    Chord(Moment),
+}
+
+/// When a program's keys are pressed: as the owner begins to talk, or once the words are typed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Moment {
+    Before,
+    After,
 }
 
 /// What a touch does. It names what it is about, not where that stands, so that a touch never lands on what moved there.
@@ -79,10 +91,19 @@ pub(super) enum Act {
     Approve,
     Column(Column),
     Keyboard(Order),
-    Feedback,
+    // Listens without a hold.
+    Talk,
     // Ends what is said without a hold.
     Said,
     Retype,
+    Use(Option<usize>),
+    NewProgram,
+    NameProgram,
+    RemoveProgram,
+    // The step being chosen becomes that, another one follows it, or it goes.
+    Chord(Moment, Chord),
+    NextChord(Moment),
+    DropChord(Moment),
     Digit(char),
     Erase,
     Done,

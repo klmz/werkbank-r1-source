@@ -163,7 +163,7 @@ impl Ui {
         }
         stack.rule(stack.y);
         stack.heading("Computer");
-        if let Some(standing) = self.computer.standing.filter(|standing| standing.is_paired) {
+        if let Some(standing) = self.computer.standing.as_ref().filter(|standing| standing.is_paired) {
             let (word, next) = match standing.layout {
                 Layout::Us => ("US", Layout::UsInternational),
                 Layout::UsInternational => ("US International", Layout::Us),

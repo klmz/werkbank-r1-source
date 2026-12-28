@@ -8,7 +8,9 @@ use crate::storage::Data;
 use crate::sync::Mailbox;
 use crate::sys::{self, Epoll};
 use ports::Ports;
-use r1_funcore::domain::keyboard::{BOND_FILE, DIRECTORY, LAYOUT_FILE, Order, Port, Report, Session, State, Step};
+use r1_funcore::domain::keyboard::{
+    BOND_FILE, DIRECTORY, LAYOUT_FILE, Order, PROGRAMS_FILE, Port, Report, Session, State, Step,
+};
 use std::io;
 use std::os::fd::RawFd;
 use std::sync::Arc;
@@ -36,7 +38,7 @@ impl Worker {
     fn new(shared: Arc<Mailbox<State>>, data: Data) -> io::Result<Worker> {
         let mut epoll = Epoll::new()?;
         epoll.add(shared.nudge_fd(), WISH)?;
-        Ok(Worker { shared, data, epoll, ports: None, session: Session::new("", "") })
+        Ok(Worker { shared, data, epoll, ports: None, session: Session::new("", "", "") })
     }
 
     fn unwatch(&mut self, fd: RawFd) {
@@ -153,7 +155,8 @@ impl Worker {
 
     fn run(&mut self) {
         self.data.wait_settled();
-        self.session = Session::new(&read_kept(&self.data, BOND_FILE), &read_kept(&self.data, LAYOUT_FILE));
+        let [bond, layout, programs] = [BOND_FILE, LAYOUT_FILE, PROGRAMS_FILE].map(|file| read_kept(&self.data, file));
+        self.session = Session::new(&bond, &layout, &programs);
         loop {
             let step = self.session.next_step(sys::boottime_ns());
             self.tell();

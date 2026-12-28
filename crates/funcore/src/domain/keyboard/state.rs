@@ -1,5 +1,6 @@
+use super::programs::Programs;
 use super::session::Wish;
-use crate::hw::bluetooth::keys::{Key, Layout};
+use crate::hw::bluetooth::keys::{Chord, Layout};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -21,11 +22,12 @@ pub enum Stage {
 }
 
 /// What the main loop knows of the keyboard.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Standing {
     pub(crate) stage: Stage,
     pub(crate) is_paired: bool,
     pub(crate) layout: Layout,
+    pub(crate) programs: Programs,
 }
 
 /// What the owner asks of it.
@@ -35,9 +37,10 @@ pub enum Order {
     Forget,
     // Starts again what failed.
     Retry,
-    Press(Key),
+    Press(Chord),
     Type(String),
     Layout(Layout),
+    Programs(Programs),
 }
 
 /// What the main loop is told: where it changed, how the keyboard stands.
@@ -94,7 +97,7 @@ impl State {
         is_news
     }
 
-    pub const fn take_report(&mut self) -> Report {
-        Report { standing: if self.is_told { Some(self.standing) } else { None } }
+    pub fn take_report(&mut self) -> Report {
+        Report { standing: if self.is_told { Some(self.standing.clone()) } else { None } }
     }
 }

@@ -1,7 +1,8 @@
+use super::Entry;
 use super::act::{Act, Choice, Slider};
 use super::page::{BUTTON, GAP, Look, MARGIN, Page, Row, Size, Stack, Tone};
 use super::{Flows, key_of};
-use crate::domain::house::{Click, Line, Order, Style, Typing};
+use crate::domain::house::{Click, Line, Order, Style};
 use crate::gfx::Rect;
 use crate::ui::Ui;
 use crate::ui::screen::action::Action;
@@ -148,8 +149,12 @@ impl Ui {
         }
     }
 
-    fn typing_sheet(&self, typing: &Typing) -> Page {
+    fn typing_sheet(&self, entry: &Entry) -> Page {
         let keys = &self.front.keys;
+        let title = match entry {
+            Entry::Card(typing) => typing.title.as_str(),
+            Entry::Program => "Name of the program",
+        };
         let mut body = self.to_sheet_stack();
         let height = self.typed_height(keys.text(), body.width, TYPED_LINES);
         let field = Rect::new(MARGIN, 0, body.width, height);
@@ -161,7 +166,7 @@ impl Ui {
         foot.button_at(Rect::new(MARGIN + half + GAP, 0, half, 60), "Done", Tone::Strong, Some(Act::Done));
         // The keys stand where the sheet's foot would.
         foot.y = 72 + self.ruler.height - keys.top();
-        self.to_sheet(key_of("typing", &[&typing.title]), (&to_phrase(&typing.title), ""), body, (foot, Act::Nothing))
+        self.to_sheet(key_of("typing", &[title]), (&to_phrase(title), ""), body, (foot, Act::Nothing))
     }
 
     pub(super) fn card_sheet(&self, flows: &mut Flows) -> Option<Page> {
@@ -219,10 +224,8 @@ impl Ui {
     fn take_card_click(&mut self, id: &str, click: Click, now_ns: u64) {
         match click {
             Click::Type(typing) => {
-                self.front.keys.begin(0, super::typed::MOST_TYPED);
-                self.front.keys.land();
-                self.front.keys.set_text(&typing.text);
-                self.front.typing = Some(typing);
+                let text = typing.text.clone();
+                self.begin_entry(Entry::Card(typing), &text, super::typed::MOST_TYPED);
             }
             Click::Press(press) => {
                 // It goes from Home Assistant too, which tells so a moment later.
@@ -235,13 +238,27 @@ impl Ui {
         }
     }
 
+    /// Brings up the keys over the page.
+    pub(super) fn begin_entry(&mut self, entry: Entry, text: &str, most: usize) {
+        self.front.keys.begin(0, most);
+        self.front.keys.land();
+        self.front.keys.set_text(text);
+        self.front.typing = Some(entry);
+    }
+
     pub(in crate::ui) const fn is_card_typing(&self) -> bool {
         self.front.typing.is_some()
     }
 
     // Done on a card's keys; a text the card does not take shakes.
     pub(in crate::ui) fn enter_card(&mut self, now_ns: u64) {
-        let Some(typing) = &self.front.typing else { return };
+        let typing = match &self.front.typing {
+            Some(Entry::Card(typing)) => typing,
+            Some(Entry::Program) => {
+                return if self.enter_program() { self.close_sheet() } else { self.front.keys.refuse() };
+            }
+            None => return,
+        };
         let Some(click) = self.house.panel.enter(typing, self.front.keys.text()) else {
             return self.front.keys.refuse();
         };

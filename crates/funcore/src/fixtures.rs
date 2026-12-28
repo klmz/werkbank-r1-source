@@ -328,6 +328,7 @@ fn file_paths_stable() {
         (desk::DIRECTORY, desk::FILE, ".r1metal/desk/access"),
         (keyboard::DIRECTORY, keyboard::BOND_FILE, ".r1metal/keyboard/bond"),
         (keyboard::DIRECTORY, keyboard::LAYOUT_FILE, ".r1metal/keyboard/layout"),
+        (keyboard::DIRECTORY, keyboard::PROGRAMS_FILE, ".r1metal/keyboard/programs"),
         (CHAT, chat::CORE_FILE, "chat/core.md"),
         (CHAT, chat::KNOWLEDGE_FILE, "chat/knowledge.md"),
         (CHAT_TALK, &transcript::file_name("20261016"), "chat/talk/20261016.md"),
