@@ -44,7 +44,7 @@ enum Pull {
 
 impl Touch {
     /// Whether the finger has stayed where it came down.
-    pub(super) const fn is_tap(&self) -> bool {
+    const fn is_tap(&self) -> bool {
         self.drag.is_none() && self.has_stayed()
     }
 

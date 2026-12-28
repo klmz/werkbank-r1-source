@@ -68,8 +68,8 @@ pub(crate) struct Font {
 #[derive(Clone)]
 pub(super) struct Set {
     pub(super) plain: Arc<Face>,
-    pub(super) strong: Option<Arc<Face>>,
-    pub(super) grown: Option<Arc<Face>>,
+    strong: Option<Arc<Face>>,
+    grown: Option<Arc<Face>>,
     cell: i32,
     case: Case,
 }
