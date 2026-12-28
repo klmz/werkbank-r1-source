@@ -194,6 +194,28 @@ fn is_day(text: &str) -> bool {
     DAYS.contains(&first) || is_number && words.next().is_some_and(|month| MONTHS.contains(&month))
 }
 
+// Whether a word is a month's name behind a day's number, whole or cut to its first three letters, as a day is written among other words.
+fn is_month(before: &str, word: &str) -> bool {
+    let is_name = word.len() == 3 && MONTHS.iter().any(|month| month.starts_with(word)) || MONTHS.contains(&word);
+    is_name && is_counted(before)
+}
+
+fn is_counted(before: &str) -> bool {
+    before.strip_suffix(' ').is_some_and(|before| before.ends_with(|character: char| character.is_ascii_digit()))
+}
+
+// Whether a writing is in capitals alone, but for the months of the days in it.
+fn is_shouted(text: &str) -> bool {
+    let mut at = 0;
+    let has_small = text.split(|character| !is_word(character)).any(|word| {
+        let before = &text[..at];
+        // What stands between words is a byte long.
+        at += word.len() + 1;
+        word.contains(char::is_lowercase) && !is_month(before, word)
+    });
+    !has_small && text.chars().filter(|character| character.is_uppercase()).nth(1).is_some()
+}
+
 #[derive(Clone, Copy)]
 enum Word {
     // As it is written.
@@ -218,11 +240,7 @@ pub(super) struct Cased<'a> {
 impl<'a> Cased<'a> {
     pub(super) fn new(text: &'a str, case: Case) -> Cased<'a> {
         let is_day = case == Case::Sentence && is_day(text);
-        let is_shouted = || {
-            let capitals = text.chars().filter(|character| character.is_uppercase()).take(2).count();
-            capitals > 1 && !text.chars().any(char::is_lowercase)
-        };
-        let case = if case == Case::Sentence && !is_day && !is_shouted() { Case::Written } else { case };
+        let case = if case == Case::Sentence && !is_day && !is_shouted(text) { Case::Written } else { case };
         Cased { text, at: 0, case, is_day, is_inside: false, word: Word::Kept }
     }
 
@@ -235,12 +253,19 @@ impl<'a> Cased<'a> {
         if let Ok(form) = FORMS.binary_search_by_key(&word, |form| form.0) {
             return Word::Form(form, self.at);
         }
+        let before = &self.text[..self.at];
+        if is_month(before, word) {
+            return Word::Small(true);
+        }
+        if word == "S" && is_counted(before) {
+            return Word::Small(false);
+        }
         let is_letter = word.chars().nth(1).is_none() && word != "A";
         if is_letter || word.bytes().any(|byte| byte.is_ascii_digit()) {
             return Word::Kept;
         }
         let is_name = matches!(word, "HOME" | "ASSISTANT") && self.text.contains(HOME_ASSISTANT);
-        Word::Small(is_name || !self.text[..self.at].contains(is_word))
+        Word::Small(is_name || !before.contains(is_word))
     }
 }
 
@@ -317,6 +342,10 @@ mod tests {
             ("thursday 8 october 2026", "Thursday 8 October 2026"),
             ("12 october 2026 19:03", "12 October 2026 19:03"),
             ("tea in may", "tea in may"),
+            ("INCOMING VIDEO, DECLINED, 7 oct 21:03", "Incoming video, declined, 7 Oct 21:03"),
+            ("YES, see you 7 oct", "YES, see you 7 oct"),
+            ("30 S BETWEEN REPLIES", "30 s between replies"),
+            ("S FERN", "S fern"),
             ("OPEN HOME ASSISTANT", "Open Home Assistant"),
             ("GO HOME", "Go home"),
             ("70%, SOUNDS 40%", "70%, sounds 40%"),
