@@ -263,7 +263,7 @@ impl Keyboard {
         self.clock.stir();
     }
 
-    pub(super) fn is_valid(&self) -> bool {
+    pub(in crate::ui) fn is_valid(&self) -> bool {
         (self.min_length..=self.max_length).contains(&self.text.chars().count())
     }
 
@@ -336,7 +336,7 @@ impl Keyboard {
         self.clock.stir();
     }
 
-    fn put(&mut self, character: char) {
+    pub(in crate::ui) fn put(&mut self, character: char) {
         if self.text.chars().count() >= self.max_length || self.is_numeric && !character.is_ascii_digit() {
             return self.refuse();
         }
@@ -354,6 +354,10 @@ impl Keyboard {
             self.refuse();
         }
         has_erased
+    }
+
+    pub(in crate::ui) fn take_back(&mut self) {
+        self.erase();
     }
 
     fn stagger(&mut self, start: f32) {

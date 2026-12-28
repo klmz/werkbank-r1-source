@@ -67,7 +67,7 @@ const SCAN_LINE: usize = 0;
 const ADDRESS_LINE: usize = 1;
 const SETUP_LINES: usize = 2;
 
-pub(super) const fn fault_word(fault: Fault) -> &'static str {
+pub(in crate::ui) const fn fault_word(fault: Fault) -> &'static str {
     match fault {
         Fault::Offline => cause_word(Cause::NoNetwork),
         Fault::NoAnswer => cause_word(Cause::NoAnswer),
@@ -77,12 +77,12 @@ pub(super) const fn fault_word(fault: Fault) -> &'static str {
 }
 
 pub(crate) struct House {
-    standing: Standing,
-    panel: Panel,
+    pub(in crate::ui) standing: Standing,
+    pub(in crate::ui) panel: Panel,
     fault: Option<Fault>,
     // What the keys are up for: a card's value, or the address where there is none.
     typing: Option<Typing>,
-    pub(super) orders: Vec<Order>,
+    pub(in crate::ui) orders: Vec<Order>,
     pub(crate) list: Grid,
     pub(in crate::ui) keys: Keyboard,
 }
@@ -140,7 +140,8 @@ fn to_item(line: Line<'_>) -> Item {
 impl Ui {
     /// The entities whose states the screen shows, while Home Assistant's cards are on it; none while they are not.
     pub fn house_entities(&self) -> Option<Vec<String>> {
-        let does_show = self.is_awake() && matches!(self.screen, Some(Screen::House | Screen::HouseKeys));
+        let does_list = matches!(self.screen, Some(Screen::House | Screen::HouseKeys));
+        let does_show = self.is_awake() && (does_list || self.is_touch());
         does_show.then(|| self.house.panel.entities())
     }
 
@@ -171,6 +172,7 @@ impl Ui {
         }
         if has_news {
             self.notice(true);
+            self.note_card_news();
         }
         let is_window_changed = is_kept.is_some_and(|is_kept| self.note_piece_kept(is_kept, now_ns));
         let is_remote_changed = has_changed && self.note_remote_house(was_led);
@@ -189,7 +191,7 @@ impl Ui {
     }
 
     fn note_house_change(&mut self) -> bool {
-        let does_show = self.screen == Some(Screen::House);
+        let does_show = self.screen == Some(Screen::House) || self.does_front_show();
         if does_show {
             self.lay_house();
         }
@@ -200,12 +202,12 @@ impl Ui {
         self.house.panel.card_count()
     }
 
-    pub(super) const fn is_house_ready(&self) -> bool {
+    pub(in crate::ui) const fn is_house_ready(&self) -> bool {
         self.house.standing.is_ready()
     }
 
     // What the connection still needs, as the window tells once it kept a piece.
-    pub(super) const fn house_need(&self) -> &'static str {
+    pub(in crate::ui) const fn house_need(&self) -> &'static str {
         match (&self.house.standing.address, self.house.standing.has_token) {
             (Some(_), true) => IS_READY,
             (Some(_), false) => NEEDS_TOKEN,
@@ -268,7 +270,7 @@ impl Ui {
         (keys.line_length() * lines.max(1) as usize).saturating_sub(1).max(1)
     }
 
-    fn type_for_house(&mut self, typing: Option<Typing>) {
+    pub(in crate::ui) fn type_for_house(&mut self, typing: Option<Typing>) {
         self.depart(FORWARD);
         let length = self.house_text_length();
         self.house.keys.begin(1, length);

@@ -1,11 +1,14 @@
 use super::cards::{Action, Card, Node, Style};
 use super::quote;
+use crate::base::math::round;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 // The steps a slider without one is turned in.
 const SLIDER_STEPS: f64 = 10.0;
+// The steps a finger slides it in.
+const WHOLE: f64 = 100.0;
 
 /// A press that goes back to Home Assistant.
 #[derive(Clone, PartialEq, Eq)]
@@ -24,6 +27,11 @@ impl core::fmt::Debug for Press {
 }
 
 impl Press {
+    /// True where it takes its card away.
+    pub(crate) fn does_dismiss(&self) -> bool {
+        self.action.ends_with(r#""dismiss":true"#)
+    }
+
     pub(super) fn to_body(&self, device: &str) -> String {
         let Press { card, action, values } = self;
         format!(r#"{{"device_id":{},"card_id":{},{action},"values":{{{values}}}}}"#, quote(device), quote(card))
@@ -191,6 +199,65 @@ impl Panel {
             },
             Node::Image => Line::Image,
         })
+    }
+
+    pub(crate) fn card_id(&self, card: usize) -> Option<&str> {
+        self.cards.get(card).map(|card| card.id.as_str())
+    }
+
+    /// A card's id, with when it was last changed: another where it has news.
+    pub(crate) fn card_stamp(&self, card: usize) -> Option<(String, u64)> {
+        self.cards.get(card).map(|card| (card.id.clone(), card.updated_ms))
+    }
+
+    /// The lines of a card.
+    pub(crate) fn card_lines(&self, card: usize) -> core::ops::Range<usize> {
+        let count = |card: &Card| usize::from(card.title.is_some()) + card.nodes.len();
+        let start = self.cards.iter().take(card).map(count).sum();
+        start..start + self.cards.get(card).map_or(0, count)
+    }
+
+    fn node_mut(&mut self, line: usize) -> Option<&mut Node> {
+        let (card, node) = self.place(line)?;
+        self.cards[card].nodes.get_mut(node?)
+    }
+
+    fn node(&self, line: usize) -> Option<&Node> {
+        let (card, node) = self.place(line)?;
+        self.cards[card].nodes.get(node?)
+    }
+
+    /// The share of its range a line's slider stands at; none for any other line.
+    pub(crate) fn share(&self, line: usize) -> Option<f32> {
+        match self.node(line)? {
+            Node::Slider { min, max, value, .. } => Some(((value - min) / (max - min)) as f32),
+            _ => None,
+        }
+    }
+
+    /// Sets a line's slider to that share of its range, on the nearest step.
+    pub(crate) fn set_share(&mut self, line: usize, share: f32) {
+        if let Some(Node::Slider { min, max, step, value, .. }) = self.node_mut(line) {
+            let step = if *step > 0.0 { *step } else { (*max - *min) / WHOLE };
+            let steps = round((f64::from(share.clamp(0.0, 1.0)) * (*max - *min) / step) as f32);
+            *value = (*min + f64::from(steps) * step).clamp(*min, *max);
+        }
+    }
+
+    /// The options of a line that offers some, each with whether it is the chosen one.
+    pub(crate) fn options(&self, line: usize) -> Option<Vec<(String, bool)>> {
+        match self.node(line)? {
+            Node::Select { options, chosen, .. } => {
+                Some(options.iter().enumerate().map(|(at, option)| (option.1.clone(), *chosen == Some(at))).collect())
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_option(&mut self, line: usize, at: usize) {
+        if let Some(Node::Select { options, chosen, .. }) = self.node_mut(line) {
+            *chosen = Some(at).filter(|at| *at < options.len()).or(*chosen);
+        }
     }
 
     /// The entities the cards name, each once.

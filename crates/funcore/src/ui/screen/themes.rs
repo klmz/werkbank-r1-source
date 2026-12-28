@@ -3,6 +3,7 @@ use super::bar::BarWords;
 use crate::domain::chat::tools::Destination;
 use crate::domain::scene;
 use crate::domain::uses::Use;
+use crate::domain::settings::Settings;
 use crate::gfx::palette::{self, PALETTES, Roles};
 use crate::gfx::store::Store;
 use crate::gfx::theme::{THEMES, Theme};
@@ -133,7 +134,7 @@ impl Ui {
     }
 
     pub(crate) fn recolour(&mut self) -> bool {
-        self.wear(self.settings.palette())
+        self.wear(Settings { theme: self.theme(), ..self.settings }.palette())
     }
 
     fn wear(&mut self, palette: usize) -> bool {

@@ -14,6 +14,7 @@ const WEIGHTS: [u32; 16] = [0, 17, 34, 51, 68, 85, 102, 120, 137, 154, 171, 188,
 pub(super) static TITLE: &[u8] = include_bytes!("../../assets/type/title.type");
 pub(super) static FIGURE: &[u8] = include_bytes!("../../assets/type/figure.type");
 pub(super) static NAME: &[u8] = include_bytes!("../../assets/type/name.type");
+pub(super) static READ: &[u8] = include_bytes!("../../assets/type/read.type");
 pub(super) static BODY: &[u8] = include_bytes!("../../assets/type/body.type");
 pub(super) static STRONG: &[u8] = include_bytes!("../../assets/type/strong.type");
 pub(super) static LABEL: &[u8] = include_bytes!("../../assets/type/label.type");

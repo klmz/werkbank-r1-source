@@ -111,7 +111,7 @@ impl App {
             log!("{}", part.to_line(value.as_deref()));
         }
         let (width, height, format) = to_shape(fb.as_ref().map(Framebuffer::geometry));
-        let mut ui = Ui::new(width as i32, height as i32, format, facts);
+        let mut ui = Ui::new(width as i32, height as i32, format, facts).with_touch();
         ui.await_safe();
         ui.await_settings();
         let networks = keeper.networks();

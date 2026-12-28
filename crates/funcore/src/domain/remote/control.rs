@@ -93,6 +93,16 @@ pub(super) struct Dial {
     options: Vec<String>,
 }
 
+/// How a finger sets a dial's value.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum Knob {
+    // It slides, and stands at that share of its range.
+    Slide(f32),
+    // It goes by steps, as a finger is too coarse for it.
+    Step,
+    Options(Vec<(String, bool)>),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Light,
@@ -165,7 +175,7 @@ impl Dial {
         let is_between = places - whole > NEAR;
         let from = if is_between && steps < 0 { whole + 1.0 } else { whole };
         let value = (self.min + (from + f64::from(steps)) * self.step).clamp(self.min, self.max);
-        ((value - self.value).abs() > NEAR * self.step).then(|| Dial { value, ..self.clone() })
+        self.moved(value)
     }
 
     /// What it stands at.
@@ -179,6 +189,32 @@ impl Dial {
     /// How far it is turned, in hundredths.
     pub(super) fn to_level(&self) -> u8 {
         ((self.value - self.min) / (self.max - self.min) * WHOLE) as u8
+    }
+
+    pub(super) fn to_knob(&self) -> Knob {
+        match self.kind {
+            Kind::Option => {
+                let is_chosen = |at: usize| at == self.value as usize;
+                Knob::Options(self.options.iter().cloned().enumerate().map(|(at, name)| (name, is_chosen(at))).collect())
+            }
+            Kind::Temperature => Knob::Step,
+            _ => Knob::Slide(((self.value - self.min) / (self.max - self.min)) as f32),
+        }
+    }
+
+    /// The dial at that share of its range, on the nearest step; none where it stands there.
+    pub(super) fn at_share(&self, share: f32) -> Option<Dial> {
+        let steps = f64::from(share.clamp(0.0, 1.0)) * (self.max - self.min) / self.step;
+        let value = (self.min + f64::from(round(steps as f32)) * self.step).clamp(self.min, self.max);
+        self.moved(value)
+    }
+
+    pub(super) fn at_option(&self, at: usize) -> Option<Dial> {
+        if self.kind == Kind::Option && at < self.options.len() { self.moved(at as f64) } else { None }
+    }
+
+    fn moved(&self, value: f64) -> Option<Dial> {
+        ((value - self.value).abs() > NEAR * self.step).then(|| Dial { value, ..self.clone() })
     }
 
     /// The call that sets `entity` to it.

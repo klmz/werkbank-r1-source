@@ -41,6 +41,7 @@ const TITLE_SHARE: (i32, i32) = (2, 3);
 impl Ui {
     pub(super) fn visible_list(&self) -> Option<List> {
         match self.screen {
+            _ if self.does_front_show() => None,
             None => self.menu_list(),
             Some(Screen::Key) => self.keying.is_listed().then_some(List::Key),
             Some(Screen::Brightness | Screen::Volume | Screen::Clock) => {
@@ -131,7 +132,7 @@ impl Ui {
         CaretMark { style: self.look().caret, is_lit: self.caret.is_lit }
     }
 
-    fn key_caps(&self) -> KeyCaps<'_> {
+    pub(in crate::ui) fn key_caps(&self) -> KeyCaps<'_> {
         KeyCaps { style: self.look().keys, icons: &self.key_icons }
     }
 
@@ -308,7 +309,7 @@ impl Ui {
 
     // True while the corner's time, battery, network and bell show where the theme puts them.
     pub(in crate::ui) fn does_corner_show(&self) -> bool {
-        self.do_stages_show() || self.is_menu_home() || self.does_rail_show()
+        self.does_front_show() || self.do_stages_show() || self.is_menu_home() || self.does_rail_show()
     }
 
     pub(super) fn is_on_battery(&self, (start, at): ((i32, i32), (i32, i32))) -> bool {

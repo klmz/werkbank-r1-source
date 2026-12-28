@@ -306,7 +306,8 @@ impl Ui {
                 | Screen::CallSearch
                 | Screen::HouseKeys
                 | Screen::DeskPage
-                | Screen::DeskPin,
+                | Screen::DeskPin
+                | Screen::Setup,
             ) => {}
             Some(Screen::Signal) => self.pick_signal(),
             Some(Screen::Calls) => self.pick_call(),
@@ -419,6 +420,9 @@ impl Ui {
         if self.safe.is_shut || self.screen == Some(Screen::Safe) {
             self.handle_safe(event, now_ns);
             return None;
+        }
+        if self.does_front_show() {
+            return self.handle_front(event, now_ns);
         }
         let armed = if matches!(event, Event::TouchAt { .. }) { None } else { self.rolls.stamps.armed.take() };
         let was_asleep = self.robot.is_asleep();

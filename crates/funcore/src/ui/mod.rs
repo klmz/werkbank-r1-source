@@ -27,6 +27,7 @@ mod screen;
 mod segments;
 mod speech;
 mod textroom;
+mod touch;
 mod view;
 mod words;
 
@@ -75,6 +76,7 @@ use crate::gfx::motion::{Clock, Edge};
 use crate::gfx::palette::Roles;
 use crate::gfx::pen::{DisplayList, FrameKind, Pen};
 use crate::gfx::stamp::Stamp;
+use crate::gfx::theme::Theme;
 use crate::gfx::{Rect, Surface};
 use crate::hw::backlight;
 use crate::hw::power::doze::Doze;
@@ -189,6 +191,7 @@ pub struct Ui {
     motions: Clock,
     caret: Caret,
     ticking: TickerClock,
+    front: touch::Front,
     ids: Ids,
 }
 
@@ -196,6 +199,7 @@ fn tree_glyphs() -> Vec<&'static str> {
     let mut files = Vec::from([item::CHEVRON, item::DISC, ROBOT, list::MORE]);
     files.extend(screen::ICONS.iter().flat_map(|icons| icons.iter().copied()));
     files.extend(screen::remote::icons());
+    files.extend(touch::icons());
     files.extend(topics::ICONS.iter().map(|icon| icon.1));
     files.extend(edit::EYE_ICONS);
     node_icons(&TREE, &mut files);
@@ -214,7 +218,7 @@ impl Ui {
         let typed_keys = || Keyboard::new(keys).with_forms(|form| ruler.heading.has(form) && ruler.body.has(form));
         let (chat_keys, pokedex_keys, signal_keys, web_keys) = (typed_keys(), typed_keys(), typed_keys(), typed_keys());
         let (spelling_keys, search_keys, house_keys) = (typed_keys(), typed_keys(), typed_keys());
-        let (desk_keys, desk_page_keys) = (typed_keys(), typed_keys());
+        let (desk_keys, desk_page_keys, card_keys) = (typed_keys(), typed_keys(), typed_keys());
         let rim = ruler.lines().0 as usize;
         let stamp = |svg: &str| Stamp::new(&read_icon(svg), band / PHI / LIVE_SHARE, rim);
         let (columns, rows) = (width.max(0) as usize, height.max(0) as usize);
@@ -323,6 +327,7 @@ impl Ui {
             motions: Clock::new(),
             caret: Caret::default(),
             ticking: TickerClock::default(),
+            front: touch::Front::new(card_keys),
             ids,
         };
         ui.make_canvas_room();
@@ -358,7 +363,12 @@ impl Ui {
     }
 
     fn layout(&self) -> &'static dyn Layout {
-        layout_of(self.settings.theme)
+        layout_of(self.theme())
+    }
+
+    // The theme that shows: the interface for the finger has one alone.
+    const fn theme(&self) -> Theme {
+        if self.is_touch() { Theme::Werkbank } else { self.settings.theme }
     }
 
     fn look(&self) -> Look {
@@ -413,10 +423,11 @@ impl Ui {
     }
 
     fn is_adjusting(&self) -> bool {
-        matches!(
+        let is_set = matches!(
             self.screen,
             Some(Screen::Brightness | Screen::Volume | Screen::Themes | Screen::Colours | Screen::Clock)
-        )
+        );
+        is_set || self.is_front_sliding()
     }
 
     /// Notes that a store holds the settings.
@@ -442,7 +453,9 @@ impl Ui {
 
     /// The screen clock's offset from UTC and the daily edition, none before the settings count.
     pub const fn edition_setting(&self) -> Option<(i16, Edition)> {
-        if self.are_settled() { Some((self.settings.offset, self.settings.edition)) } else { None }
+        // The interface for the finger has no news, so none is made.
+        let edition = if self.is_touch() { Edition { hour: None } } else { self.settings.edition };
+        if self.are_settled() { Some((self.settings.offset, edition)) } else { None }
     }
 
     /// True where newer firmware is looked for: once the settings count, while the device is awake.
@@ -471,13 +484,13 @@ impl Ui {
         };
         let was_alive = self.does_robot_live();
         self.is_awaited = false;
-        let is_redesigned = self.settings.theme != settings.theme;
+        let previous_theme = (self.theme(), self.is_touch());
         let is_offset_new = self.settings.offset != settings.offset;
         let has_changed =
             core::mem::replace(&mut self.settings, settings) != settings || self.does_robot_live() != was_alive;
         self.recolour();
         self.update_clock();
-        if is_redesigned {
+        if previous_theme != (self.theme(), self.is_touch()) {
             self.relayout();
             self.theme_home();
         }
@@ -541,6 +554,9 @@ impl Ui {
     pub fn is_animating(&self) -> bool {
         if self.is_dark || !self.is_awake() {
             return false;
+        }
+        if self.does_front_show() {
+            return self.is_front_moving();
         }
         let does_robot_move = self.does_robot_live() && self.robot.is_moving();
         let does_move = |list| {
@@ -638,6 +654,7 @@ impl Ui {
             self.bell_due(),
             self.call_due(),
             self.remote_due(),
+            self.front_due(),
         ];
         due.into_iter().chain(seconds).chain(voices).flatten().min()
     }
@@ -681,6 +698,7 @@ impl Ui {
         self.tick_call(now_ns);
         self.hold_on_robot(now_ns);
         self.tick_remote(now_ns);
+        self.tick_front(now_ns);
         if self.screen == Some(Screen::Themes) {
             self.advance_themes(now_ns);
         }
@@ -719,6 +737,7 @@ impl Ui {
     }
 
     fn let_go(&mut self, now_ns: u64) {
+        self.let_go_front();
         self.let_go_home();
         (self.hold_start, self.pressed_on) = (None, None);
         for list in List::SCREENS {
@@ -788,6 +807,9 @@ impl Ui {
 
     fn ready(&mut self, now_ns: u64) {
         self.ticking.draw_ns = now_ns;
+        if self.does_front_show() {
+            return self.ready_front(now_ns);
+        }
         self.ready_display();
         self.ready_room();
         self.ready_beneath(now_ns);
@@ -809,6 +831,9 @@ impl Ui {
     }
 
     fn draw(&self, pen: &mut Pen<'_, '_>, now_ns: u64) {
+        if self.does_front_show() {
+            return self.draw_front(pen);
+        }
         self.draw_scene(pen, now_ns);
         self.draw_rail(pen);
         self.draw_robot(pen);

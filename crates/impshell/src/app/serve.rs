@@ -151,6 +151,8 @@ impl App {
                     self.parts.remote.set_access(access);
                 }
                 self.cycle.note_change(self.ui.take_house_report(report, now));
+                let action = self.ui.take_card_wake();
+                self.act(action, now, pass);
             }
             Source::Remote => {
                 let report = self.parts.remote.latest();

@@ -524,6 +524,9 @@ impl Ui {
 
     // Deals a list's lines; true where one of them came out other than it stood.
     pub(in crate::ui) fn deal_lines(&mut self, list: List, is_dealt: impl Fn(usize) -> bool) -> bool {
+        if self.does_front_show() {
+            return false;
+        }
         if self.is_dial(list) {
             return self.deal_dial(list, is_dealt);
         }

@@ -93,6 +93,8 @@ const GROWN: i32 = 2;
 pub(crate) enum Writing {
     Title,
     Name,
+    // The regular one as large as names, for what is read at length.
+    Read,
     Body,
     Label,
 }
@@ -164,6 +166,7 @@ impl Font {
         let (plain, strong, grown, cell) = match writing {
             Writing::Title => (face::TITLE, None, Some(face::FIGURE), 18),
             Writing::Name => (face::NAME, None, Some(face::FIGURE), 12),
+            Writing::Read => (face::READ, None, None, 12),
             Writing::Body => (face::BODY, Some(face::STRONG), None, 10),
             Writing::Label => (face::LABEL, None, None, 12),
         };

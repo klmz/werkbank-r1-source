@@ -2,7 +2,7 @@ use crate::base::text::capitalize_at;
 use alloc::string::String;
 use core::fmt::Write;
 
-const ACRONYMS: [&str; 10] = ["UTC", "MB", "MAH", "MA", "MV", "GIB", "CPU", "RAM", "IMEI", "PDF"];
+const ACRONYMS: [&str; 12] = ["SIM", "PIN", "UTC", "MB", "MAH", "MA", "MV", "GIB", "CPU", "RAM", "IMEI", "PDF"];
 const RESPELLINGS: [(&str, &str); 3] = [("WIFI", "WiFi"), ("CLAUDE", "Claude"), ("GEMINI", "Gemini")];
 const SENTENCE_ENDS: [char; 3] = ['.', '?', '!'];
 const ELLIPSIS: char = '\u{2026}';
@@ -99,6 +99,16 @@ pub(super) fn write_robot_words(word: &str, text: &mut String, is_start: bool) {
     if text[start..].chars().last().is_some_and(char::is_alphabetic) {
         text.push(if is_ongoing(word) { ELLIPSIS } else { '.' });
     }
+}
+
+// The interface's capitals as a phrase is written, with no stop after it.
+pub(super) fn to_phrase(words: &str) -> String {
+    let mut text = String::new();
+    write_robot_words(words, &mut text, true);
+    if text.ends_with('.') && !words.ends_with('.') {
+        text.pop();
+    }
+    text
 }
 
 pub(super) fn write_robot_sentence(word: &str, text: &mut String) {

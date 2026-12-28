@@ -1,5 +1,5 @@
 use super::Board;
-use super::control::{Call, Dial, is_at_work, to_press, to_word};
+use super::control::{Call, Dial, Knob, is_at_work, to_press, to_word};
 use super::entity::{Change, Entities, Entity, to_words};
 use super::plan::{Plan, Sheet, Spec, Tap};
 use super::state::{Link, Order, Report};
@@ -363,6 +363,75 @@ impl Panel {
         turn.dial = turn.dial.turned(steps)?;
         let call = turn.dial.to_call(self.entities.get(&turn.entity)?);
         Some(Order::Set(turn.entity.clone(), call))
+    }
+
+    /// How the value of a row's tile is set by a finger; none where it has none.
+    pub(crate) fn knob(&self, row: Row) -> Option<Knob> {
+        Some(self.to_turn(self.find(row)?)?.dial.to_knob())
+    }
+
+    pub(crate) fn has_options(&self, row: Row) -> bool {
+        matches!(self.knob(row), Some(Knob::Options(_)))
+    }
+
+    /// Sets the value of a row's tile to that share of its range; none where it stands there already.
+    pub(crate) fn set_share(&mut self, row: Row, share: f32) -> Option<Order> {
+        let line = self.find(row)?;
+        self.set_dial(line, |dial| dial.at_share(share))
+    }
+
+    /// Sets a row's tile to one of its options.
+    pub(crate) fn set_option(&mut self, row: Row, at: usize) -> Option<Order> {
+        let line = self.find(row)?;
+        self.set_dial(line, |dial| dial.at_option(at))
+    }
+
+    /// Turns the value of a row's tile so many steps; none where it stands at that end.
+    pub(crate) fn step(&mut self, row: Row, steps: i32) -> Option<Order> {
+        let line = self.find(row)?;
+        self.set_dial(line, |dial| dial.turned(steps))
+    }
+
+    fn set_dial(&mut self, line: usize, set: impl FnOnce(&Dial) -> Option<Dial>) -> Option<Order> {
+        if !self.begin_turn(line) {
+            return None;
+        }
+        let turn = self.turn.as_mut()?;
+        turn.dial = set(&turn.dial)?;
+        let call = turn.dial.to_call(self.entities.get(&turn.entity)?);
+        Some(Order::Set(turn.entity.clone(), call))
+    }
+
+    /// The views the owner goes to and fro between, each with its title and whether it shows; none where there is one alone.
+    pub(crate) fn views(&self) -> Vec<(usize, String, bool)> {
+        let sheets = self.plan.as_ref().filter(|_| !self.is_choosing).map_or(&[][..], |plan| &plan.sheets);
+        let views = sheets.iter().enumerate().filter(|(_, sheet)| !sheet.is_sub);
+        let views: Vec<_> = views.map(|(at, _)| (at, self.sheet_title(at), at == self.sheet)).collect();
+        if views.len() > 1 { views } else { Vec::new() }
+    }
+
+    /// Shows a view; false where it shows already.
+    pub(crate) fn show_view(&mut self, at: usize) -> bool {
+        self.show_sheet(at) == Click::Moved
+    }
+
+    /// The title of the view that shows, where it is one a tile alone leads to.
+    pub(crate) fn sub_title(&self) -> Option<String> {
+        self.shown_sheet().filter(|sheet| sheet.is_sub).map(|_| self.sheet_title(self.sheet))
+    }
+
+    pub(crate) const fn sheet(&self) -> usize {
+        self.sheet
+    }
+
+    /// The titles of the dashboards there are, each with whether it is the chosen one.
+    pub(crate) fn board_titles(&self) -> Vec<(String, bool)> {
+        let is_chosen = |board: &Board| self.choice.as_ref() == Some(&board.path);
+        self.boards.iter().flatten().map(|board| (board.title.clone(), is_chosen(board))).collect()
+    }
+
+    pub(crate) fn choose_board(&self, at: usize) -> Option<Order> {
+        self.boards.as_ref()?.get(at).map(|board| Order::Choose(board.path.clone()))
     }
 
     /// Lets go of the turned value: its tile tells again what Home Assistant does. True where there was one.

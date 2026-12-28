@@ -1,4 +1,4 @@
-mod icons;
+pub(in crate::ui) mod icons;
 
 use super::bar::BarWords;
 use super::house::fault_word;
@@ -50,13 +50,13 @@ enum Turning {
 }
 
 pub(crate) struct Remote {
-    panel: Panel,
-    link: Link,
-    is_refused: bool,
+    pub(in crate::ui) panel: Panel,
+    pub(in crate::ui) link: Link,
+    pub(in crate::ui) is_refused: bool,
     turning: Option<Turning>,
     // A click made before Home Assistant was reached.
-    waiting: Option<(Row, u64)>,
-    orders: Vec<Order>,
+    pub(in crate::ui) waiting: Option<(Row, u64)>,
+    pub(in crate::ui) orders: Vec<Order>,
     pub(crate) list: Grid,
 }
 
@@ -141,7 +141,11 @@ impl Ui {
             && self.screen == Some(Screen::Remote)
             && let Some(line) = self.remote.panel.find(row)
         {
-            self.click_remote(line, false, now_ns);
+            if self.is_touch() {
+                self.touch_tile(row, false, now_ns);
+            } else {
+                self.click_remote(line, false, now_ns);
+            }
         }
         self.lay_remote(anchor)
     }
@@ -167,6 +171,9 @@ impl Ui {
 
     // Lays the lines anew on what the chosen one stood for; true where they show.
     fn lay_remote(&mut self, anchor: Option<Row>) -> bool {
+        if self.is_touch() {
+            return self.screen == Some(Screen::Remote);
+        }
         if self.screen == Some(Screen::Remote) {
             let (lead, count) = (self.remote_lead(), self.remote_line_count());
             let stood = anchor.and_then(|row| self.remote.panel.find(row)).map(|line| line + lead);
@@ -241,8 +248,8 @@ impl Ui {
         self.deal_lines(List::Remote, |_| true);
     }
 
-    fn settle_remote_turn(&mut self, now_ns: u64) {
-        self.remote.turning = Some(Turning::Settles(now_ns + SETTLE_NS));
+    pub(in crate::ui) fn settle_remote_turn(&mut self, now_ns: u64) {
+        self.remote.turning = self.remote.turning.map(|_| Turning::Settles(now_ns + SETTLE_NS));
     }
 
     fn end_remote_turn(&mut self) {
@@ -325,6 +332,31 @@ impl Ui {
                 self.react(Reaction::Nod, now_ns);
                 self.deal_lines(List::Remote, |_| true);
             }
+        }
+    }
+
+    // A finger's tap on a tile; true where it asks to be confirmed.
+    pub(in crate::ui) fn touch_tile(&mut self, row: Row, is_confirmed: bool, now_ns: u64) -> bool {
+        self.remote.is_refused = false;
+        if self.remote.link != Link::Live {
+            self.remote.waiting = Some((row, now_ns));
+            return false;
+        }
+        let Some(line) = self.remote.panel.find(row) else { return false };
+        match self.remote.panel.click(line, is_confirmed) {
+            Click::Ask => return true,
+            Click::Order(order) => self.remote.orders.push(order),
+            Click::Nothing | Click::Turn | Click::Moved => {}
+        }
+        false
+    }
+
+    // A finger sets a tile's value, which stands until the finger is gone and Home Assistant tells it.
+    pub(in crate::ui) fn touch_dial(&mut self, now_ns: u64, set: impl FnOnce(&mut Panel) -> Option<Order>) {
+        if self.remote.link == Link::Live {
+            self.remote.is_refused = false;
+            self.remote.orders.extend(set(&mut self.remote.panel));
+            self.remote.turning = Some(Turning::Until(now_ns + TURN_NS));
         }
     }
 

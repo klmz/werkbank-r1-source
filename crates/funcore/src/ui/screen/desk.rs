@@ -45,7 +45,7 @@ const FORGET_LINE: usize = 1;
 // How long the button is held to approve: longer than to talk, so that no word said by mistake is taken for it.
 const HOLD_TO_APPROVE_NS: u64 = 3 * HOLD_TO_TALK_NS;
 
-pub(super) const fn fault_word(fault: &Fault) -> &'static str {
+pub(in crate::ui) const fn fault_word(fault: &Fault) -> &'static str {
     match fault {
         Fault::Offline => cause_word(Cause::NoNetwork),
         Fault::NoAnswer => cause_word(Cause::NoAnswer),
@@ -56,12 +56,12 @@ pub(super) const fn fault_word(fault: &Fault) -> &'static str {
 
 pub(crate) struct Desk {
     standing: Standing,
-    book: Book,
-    fault: Option<Fault>,
+    pub(in crate::ui) book: Book,
+    pub(in crate::ui) fault: Option<Fault>,
     // Why the last thing done on the page came to nothing.
-    failure: Option<Fault>,
-    is_approving: bool,
-    pub(super) orders: Vec<Order>,
+    pub(in crate::ui) failure: Option<Fault>,
+    pub(in crate::ui) is_approving: bool,
+    pub(in crate::ui) orders: Vec<Order>,
     pub(crate) list: Grid,
     // The keys of the PIN.
     pub(in crate::ui) keys: Keyboard,
@@ -127,8 +127,10 @@ impl Ui {
     /// What of werkbank shows while the device is awake and paired with it; none else, so that nothing is asked unseen.
     pub fn desk_place(&self) -> Option<Place> {
         let is_page = match self.screen {
-            Some(Screen::Desk) => false,
             Some(Screen::DeskPage | Screen::DeskPin) => true,
+            Some(Screen::Desk) => false,
+            // The tab at the foot of every page tells what waits.
+            _ if self.does_front_show() => false,
             _ => return None,
         };
         (self.is_awake() && self.desk.standing.is_paired).then(|| self.desk.book.place(is_page))
@@ -225,18 +227,18 @@ impl Ui {
     }
 
     fn note_desk_change(&mut self) -> bool {
-        let does_show = self.screen == Some(Screen::Desk);
+        let does_show = self.screen == Some(Screen::Desk) || self.does_front_show();
         if does_show {
             self.lay_desk();
         }
         self.redeal_lines(&[Use::Open(Destination::Desk)]) || does_show
     }
 
-    pub(super) const fn is_desk_paired(&self) -> bool {
+    pub(in crate::ui) const fn is_desk_paired(&self) -> bool {
         self.desk.standing.is_paired
     }
 
-    pub(super) const fn desk_need(&self) -> &'static str {
+    pub(in crate::ui) const fn desk_need(&self) -> &'static str {
         if self.desk.standing.is_paired { "PAIRED" } else { "NOT PAIRED YET" }
     }
 
@@ -333,6 +335,14 @@ impl Ui {
         true
     }
 
+    pub(in crate::ui) fn open_place(&mut self, place: &Place) {
+        if let Some(line) = self.desk.book.find(place)
+            && self.desk.book.open(line) == Some(true)
+        {
+            self.open_desk_page();
+        }
+    }
+
     fn open_desk_page(&mut self) {
         self.depart(FORWARD);
         self.hush();
@@ -372,7 +382,7 @@ impl Ui {
         }
     }
 
-    pub(super) fn does_desk_hear(&self) -> bool {
+    pub(in crate::ui) fn does_desk_hear(&self) -> bool {
         !self.desk.page.is_typing && self.desk.book.thread().is_some()
     }
 
@@ -402,7 +412,7 @@ impl Ui {
         }
     }
 
-    pub(super) fn send_desk(&mut self, now_ns: u64) {
+    pub(in crate::ui) fn send_desk(&mut self, now_ns: u64) {
         let typed = take_typed(&mut self.desk.page.keys);
         self.toggle_paged_keys(PageId::Desk, now_ns);
         if let Some((text, place)) = typed.zip(self.desk.book.thread()) {
@@ -410,7 +420,7 @@ impl Ui {
         }
     }
 
-    fn ask_desk_pin(&mut self) {
+    pub(in crate::ui) fn ask_desk_pin(&mut self) {
         if self.desk.is_approving || self.desk.book.approvable().is_none() {
             return;
         }

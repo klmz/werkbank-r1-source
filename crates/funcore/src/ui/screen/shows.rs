@@ -74,6 +74,7 @@ impl Ui {
             Screen::Desk => Scene::Desk,
             Screen::DeskPage => Scene::DeskPage { is_typing: self.desk.page.is_typing },
             Screen::DeskPin => Scene::DeskKeys,
+            Screen::Setup => Scene::Setup,
             Screen::Key => self.keying.scene(),
             Screen::Safe => Scene::Safe(self.safe.scene_step()),
         }
@@ -115,7 +116,7 @@ impl Ui {
     }
 
     pub(in crate::ui) fn view_of<'a>(&'a self, screen: Option<Screen>, word: &'a mut String, now_ns: u64) -> View<'a> {
-        let Some(screen) = screen else {
+        let Some(screen) = screen.filter(|screen| *screen != Screen::Setup) else {
             return self.view_menus(word);
         };
         match screen {
@@ -164,6 +165,7 @@ impl Ui {
             Screen::Desk => self.view_desk(),
             Screen::DeskPage => self.view_desk_page(word, now_ns),
             Screen::DeskPin => self.view_desk_keys(),
+            Screen::Setup => unreachable!("the interface for the finger draws it"),
             Screen::Key => self.view_key(),
             Screen::Safe => self.view_safe(),
         }

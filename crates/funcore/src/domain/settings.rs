@@ -48,6 +48,7 @@ const KEY_USB_MODEM: &str = "usb_modem";
 const KEY_VPN: &str = "vpn";
 const KEY_AUTO_UPDATE: &str = "auto_update";
 const KEY_START_SCREEN: &str = "start_screen";
+const KEY_OLD_INTERFACE: &str = "old_interface";
 const NO_LIMIT: &str = "none";
 const SAID_AS_TEXT: &str = "text";
 const SAID_AS_VOICE: &str = "voice";
@@ -198,6 +199,8 @@ pub struct Settings {
     pub is_auto_update: bool,
     /// The screen the device starts and wakes on.
     pub start: Start,
+    /// True where the interface the wheel leads shows, not the one for the finger.
+    pub is_old_interface: bool,
 }
 
 impl Default for Settings {
@@ -232,6 +235,7 @@ impl Default for Settings {
             uses_tunnel: false,
             is_auto_update: true,
             start: Start::Home,
+            is_old_interface: false,
         }
     }
 }
@@ -317,12 +321,14 @@ pub enum Setting {
     Modem,
     Tunnel,
     AutoUpdate,
+    // The interface the wheel leads, in place of the one for the finger.
+    OldInterface,
     StartScreen,
 }
 
 impl Setting {
     // Every setting set where it stands, in the order the robot is told them.
-    pub(super) const ALL: [Setting; 41] = [
+    pub(super) const ALL: [Setting; 42] = [
         Setting::Edition,
         Setting::SignalAloud,
         Setting::TextOnly,
@@ -363,6 +369,7 @@ impl Setting {
         Setting::Modem,
         Setting::Tunnel,
         Setting::AutoUpdate,
+        Setting::OldInterface,
         Setting::StartScreen,
     ];
 
@@ -414,6 +421,7 @@ impl Setting {
             Setting::Tunnel => "vpn",
             Setting::AutoUpdate => "auto_update",
             Setting::StartScreen => "start_screen",
+            Setting::OldInterface => "old_interface",
         }
     }
 
@@ -435,7 +443,8 @@ impl Setting {
             | Setting::Drive
             | Setting::Modem
             | Setting::Tunnel
-            | Setting::AutoUpdate => Value::Switch(parse_switch(word)?),
+            | Setting::AutoUpdate
+            | Setting::OldInterface => Value::Switch(parse_switch(word)?),
             Setting::Model(_) => Value::Model(Model::parse(word)?),
             Setting::Effort(_) => Value::Effort(Effort::parse(word)?),
             Setting::Edition => Value::Step(parse_hour(word)?.map(u16::from)),
@@ -549,6 +558,7 @@ impl Settings {
             (Setting::Tunnel, Value::Switch(is_on)) => next.uses_tunnel = is_on,
             (Setting::AutoUpdate, Value::Switch(is_on)) => next.is_auto_update = is_on,
             (Setting::StartScreen, Value::Start(start)) => next.start = start,
+            (Setting::OldInterface, Value::Switch(is_on)) => next.is_old_interface = is_on,
             (
                 Setting::Tool(_)
                 | Setting::SignalAloud
@@ -569,7 +579,8 @@ impl Settings {
                 | Setting::Modem
                 | Setting::Tunnel
                 | Setting::AutoUpdate
-                | Setting::StartScreen,
+                | Setting::StartScreen
+                | Setting::OldInterface,
                 _,
             ) => {}
         }
@@ -598,6 +609,7 @@ impl Settings {
             Setting::Tunnel => Value::Switch(self.uses_tunnel),
             Setting::AutoUpdate => Value::Switch(self.is_auto_update),
             Setting::StartScreen => Value::Start(self.start),
+            Setting::OldInterface => Value::Switch(self.is_old_interface),
         }
     }
 
@@ -635,7 +647,8 @@ impl Settings {
             | Setting::Effort(_)
             | Setting::PokedexLanguage
             | Setting::Cellular
-            | Setting::StartScreen => true,
+            | Setting::StartScreen
+            | Setting::OldInterface => true,
         }
     }
 
@@ -682,7 +695,8 @@ impl Settings {
             | Setting::Drive
             | Setting::Modem
             | Setting::Tunnel
-            | Setting::AutoUpdate => {
+            | Setting::AutoUpdate
+            | Setting::OldInterface => {
                 if let Value::Switch(is_on) = self.value(setting) {
                     next = self.with_value(setting, Value::Switch(!is_on));
                 }
@@ -753,6 +767,7 @@ impl Settings {
             uses_tunnel: merge_field(self.uses_tunnel, default.uses_tunnel, stored.uses_tunnel),
             is_auto_update: merge_field(self.is_auto_update, default.is_auto_update, stored.is_auto_update),
             start: merge_field(self.start, default.start, stored.start),
+            is_old_interface: merge_field(self.is_old_interface, default.is_old_interface, stored.is_old_interface),
         }
     }
 
@@ -807,6 +822,7 @@ impl Settings {
             uses_tunnel: last_value(text, KEY_VPN, switch).unwrap_or(default.uses_tunnel),
             is_auto_update: last_value(text, KEY_AUTO_UPDATE, switch).unwrap_or(default.is_auto_update),
             start: last_value(text, KEY_START_SCREEN, Start::parse).unwrap_or(default.start),
+            is_old_interface: last_value(text, KEY_OLD_INTERFACE, switch).unwrap_or(default.is_old_interface),
         }
     }
 
@@ -852,6 +868,7 @@ impl Settings {
         line(KEY_VPN, &switch_word(self.uses_tunnel));
         line(KEY_AUTO_UPDATE, &switch_word(self.is_auto_update));
         line(KEY_START_SCREEN, &self.start.to_word());
+        line(KEY_OLD_INTERFACE, &switch_word(self.is_old_interface));
         text
     }
 
@@ -908,6 +925,7 @@ pub(crate) mod tests {
                 uses_tunnel: true,
                 is_auto_update: false,
                 start: Start::Remote,
+                is_old_interface: true,
             },
             Settings {
                 brightness: 100,
@@ -1088,6 +1106,7 @@ pub(crate) mod tests {
                 uses_tunnel: true,
                 is_auto_update: false,
                 start: Start::Remote,
+                is_old_interface: true,
             },
         );
         assert_eq!(default.merge_stored(stored), stored);

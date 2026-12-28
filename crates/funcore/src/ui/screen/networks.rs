@@ -54,9 +54,9 @@ enum PageLine {
 }
 
 pub(crate) struct Networks {
-    pub(super) keyboard: Keyboard,
-    pub(super) is_shown: bool,
-    name: String,
+    pub(in crate::ui) keyboard: Keyboard,
+    pub(in crate::ui) is_shown: bool,
+    pub(in crate::ui) name: String,
     change: Option<(Change, Option<Place>)>,
     trial_change: Option<Change>,
     trial: u32,
@@ -94,7 +94,7 @@ impl Networks {
         }
     }
 
-    pub(super) fn first_known(&self) -> &str {
+    pub(in crate::ui) fn first_known(&self) -> &str {
         self.known.first().map_or("", |entry| entry.name.as_str())
     }
 }
@@ -134,7 +134,7 @@ impl Ui {
     }
 
     // Back on the list from a network's page or the password's keys.
-    fn back_to_list(&mut self) {
+    pub(in crate::ui) fn back_to_list(&mut self) {
         if self.screen != Some(Screen::Networks) {
             self.depart(BACKWARD);
         }
@@ -212,7 +212,7 @@ impl Ui {
         (self.screen == Some(Screen::Networks) && self.networks.is_listening).then_some(self.networks.pass)
     }
 
-    pub(super) fn open_networks(&mut self) {
+    pub(in crate::ui) fn open_networks(&mut self) {
         self.networks.list.begin();
         self.stand_dial(0);
         self.listen();
@@ -371,16 +371,32 @@ impl Ui {
         self.attempt(Change::Remember(network));
     }
 
+    // What the radio is at, or why it came to nothing.
+    pub(in crate::ui) fn networks_status(&self) -> Option<&'static str> {
+        match &self.networks {
+            Networks { is_listening: true, .. } => Some(LISTENING),
+            Networks { trial_change: Some(_), .. } => Some(JOINING),
+            Networks { is_radio_failed: true, .. } => Some(RADIO_FAILED),
+            Networks { failure, .. } => failure.map(failure_word),
+        }
+    }
+
+    pub(in crate::ui) fn known_name(&self) -> &str {
+        self.networks.page_entry.as_ref().map_or("", |page| page.0.name.as_str())
+    }
+
+    pub(in crate::ui) fn choose_network(&mut self, line: usize) {
+        self.networks.list.choose(line);
+        self.pick_network();
+    }
+
+    pub(in crate::ui) fn act_on_known_line(&mut self, line: usize, now_ns: u64) {
+        self.networks.page.choose(line);
+        self.act_on_known(now_ns);
+    }
+
     pub(super) fn view_networks<'a>(&'a self, word: &'a mut String) -> View<'a> {
-        let status = if self.networks.is_listening {
-            Some(LISTENING)
-        } else if self.networks.trial_change.is_some() {
-            Some(JOINING)
-        } else if self.networks.is_radio_failed {
-            Some(RADIO_FAILED)
-        } else {
-            self.networks.failure.map(failure_word)
-        };
+        let status = self.networks_status();
         let networks = self.networks.list.items.map(|count| count.saturating_sub(LIST_ACTIONS));
         let place = networks.and_then(|count| self.entry_place(List::Networks, LIST_ACTIONS, count));
         if let Some(networks) = networks.filter(|_| place.is_none()) {
@@ -393,8 +409,7 @@ impl Ui {
     }
 
     pub(super) fn view_known(&self) -> View<'_> {
-        let subject = self.networks.page_entry.as_ref().map_or("", |page| page.0.name.as_str());
-        let words = BarWords { subject: Some(subject), speech: Some(write_known_speech), ..BarWords::default() };
+        let words = BarWords { subject: Some(self.known_name()), speech: Some(write_known_speech), ..BarWords::default() };
         View::Lines { list: List::Known, name: NETWORK_NAME, words }
     }
 

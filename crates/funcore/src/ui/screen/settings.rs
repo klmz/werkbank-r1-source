@@ -132,7 +132,7 @@ impl Ui {
         staged.map_or(self.settings, |(_, value)| self.settings.with_value(setting, value))
     }
 
-    pub(super) fn write_setting(&self, setting: Setting, text: &mut String) {
+    pub(in crate::ui) fn write_setting(&self, setting: Setting, text: &mut String) {
         let settings = self.shown_settings(setting);
         let _ = match setting {
             Setting::Tool(tool) => text.write_str(if settings.tools.is_on(tool) { tool_word(tool) } else { OFF }),
@@ -174,6 +174,9 @@ impl Ui {
             Setting::Tunnel => text.write_str(if settings.uses_tunnel { TUNNEL_ALONE } else { OFF }),
             Setting::AutoUpdate if settings.is_auto_update => write_update(self.update, text),
             Setting::AutoUpdate => text.write_str(OFF),
+            Setting::OldInterface => {
+                text.write_str(if settings.is_old_interface { "OFF IS THE ONE FOR TOUCH" } else { OFF })
+            }
             Setting::StartScreen => text.write_str(match settings.start {
                 Start::Home => HOME_MENU,
                 Start::Remote => REMOTE,
@@ -280,6 +283,11 @@ impl Ui {
             }
         };
         if let Some(next) = next {
+            if setting == Setting::OldInterface {
+                // The other interface has another look.
+                let _ = self.set_settings(next);
+                return;
+            }
             self.settings = next;
         }
         self.deal_shown();

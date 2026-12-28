@@ -44,6 +44,7 @@ pub(crate) const COST: &str = "COST";
 pub(crate) const POWER: &str = "POWER";
 pub(crate) const ABOUT: &str = "ABOUT";
 pub(crate) const AUTO_UPDATE: &str = "AUTO UPDATE";
+pub(crate) const OLD_INTERFACE: &str = "OLD INTERFACE";
 pub(crate) const START_SCREEN: &str = "START SCREEN";
 pub(crate) const DEBUG: &str = "DEBUG";
 pub(super) const ROBOT: &str = "ROBOT";
@@ -210,6 +211,7 @@ pub enum Scene {
     // The keys a card's value or the address is typed on.
     HouseKeys,
     Remote,
+    Setup,
     DeskCode(KeyStep),
     Desk,
     DeskPage { is_typing: bool },
@@ -297,6 +299,7 @@ impl Scene {
             Scene::House => (HOUSE, ""),
             Scene::HouseKeys => ("KEYBOARD", HOUSE),
             Scene::Remote => (REMOTE, ""),
+            Scene::Setup => (SETTINGS, ""),
             Scene::DeskCode(step) => (WERKBANK, step.to_word()),
             Scene::Desk => (WERKBANK, ""),
             Scene::DeskPage { is_typing } => ("WERKBANK PAGE", keys_word(is_typing)),
@@ -375,6 +378,7 @@ mod tests {
             (Scene::House, ("HOUSE", "")),
             (Scene::HouseKeys, ("KEYBOARD", "HOUSE")),
             (Scene::Remote, ("REMOTE", "")),
+            (Scene::Setup, ("SETTINGS", "")),
             (Scene::HouseCode(KeyStep::Keeping), ("HOUSE", "KEEPING")),
             (Scene::Desk, ("WERKBANK", "")),
             (Scene::DeskPage { is_typing: true }, ("WERKBANK PAGE", "KEYS")),

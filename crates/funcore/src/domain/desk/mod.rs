@@ -4,7 +4,7 @@ mod book;
 mod state;
 mod talk;
 
-pub(crate) use book::{Book, Entry};
+pub(crate) use book::{Book, Entry, SayingState};
 pub use state::{Found, Look, Next, Order, Report, State, Task};
 pub use talk::{Said, Talk};
 

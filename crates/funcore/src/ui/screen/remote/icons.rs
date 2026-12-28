@@ -194,7 +194,7 @@ fn find(table: &[(&str, &'static str)], is_sought: impl Fn(&str) -> bool) -> Opt
     table.iter().find(|entry| is_sought(entry.0)).map(|entry| entry.1)
 }
 
-pub(super) fn of(glyph: &Glyph) -> &'static str {
+pub(in crate::ui) fn of(glyph: &Glyph) -> &'static str {
     let Glyph { name, domain, class, is_on } = glyph;
     if domain == "lock" && *is_on {
         return UNLOCKED;

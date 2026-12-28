@@ -239,7 +239,7 @@ impl Ui {
         Some((self.safe.number, request))
     }
 
-    pub(super) fn change_passphrase(&mut self) {
+    pub(in crate::ui) fn change_passphrase(&mut self) {
         self.safe.current = None;
         (self.safe.is_changing, self.safe.is_made, self.safe.failure, self.safe.is_shown) = (true, true, None, false);
         self.safe.window.name = TYPE;

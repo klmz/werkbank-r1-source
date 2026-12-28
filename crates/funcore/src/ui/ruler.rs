@@ -35,6 +35,8 @@ pub(super) struct Ruler {
     // The large writing of a screen's name, and the small one over it.
     pub(super) title: Font,
     pub(super) label: Font,
+    // The large writing of what is read at length.
+    pub(super) reading: Font,
     fonts: Fonts,
     pub(super) width: i32,
     pub(super) height: i32,
@@ -56,6 +58,7 @@ impl Ruler {
             typed: body.clone(),
             title: heading.clone(),
             label: body.clone(),
+            reading: heading.clone(),
             fonts: Fonts::Cells,
             heading,
             body,
@@ -90,6 +93,7 @@ impl Ruler {
         self.body = set(&small, Writing::Body, true);
         self.prose = set(&small, Writing::Body, false);
         self.title = set(&heading, Writing::Title, true);
+        self.reading = set(&heading, Writing::Read, false);
         self.label = set(&small, Writing::Label, true);
         (self.typed_heading, self.typed) = (heading, small);
     }

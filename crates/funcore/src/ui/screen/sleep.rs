@@ -48,6 +48,7 @@ impl Ui {
         let wake_line = doze.map(|doze| doze.to_wake_line(now_ns));
         (self.used_at, self.input_at) = (Some(now_ns), Some(now_ns));
         (self.is_dark, self.is_touch_swallowed) = (false, false);
+        self.wake_front();
         if is_for_cable {
             self.robot.rouse(now_ns);
         } else {
@@ -70,6 +71,9 @@ impl Ui {
     }
 
     fn walk_to_start(&mut self, now_ns: u64) {
+        if self.is_touch() {
+            return self.show_tab(self.start_tab());
+        }
         if let Some(destination) = self.start_destination() {
             self.reach(&|content| content.runs(Use::Open(destination)), true, now_ns);
         }
@@ -81,7 +85,8 @@ impl Ui {
             return;
         }
         self.is_start_due = false;
-        if self.is_at_home() {
+        let is_on_first_tab = self.is_touch() && self.screen == Some(Screen::Remote);
+        if self.is_at_home() || is_on_first_tab {
             self.walk_to_start(now_ns);
         }
     }
@@ -91,6 +96,7 @@ impl Ui {
         let is_held =
             matches!(self.screen, Some(Screen::Key | Screen::Safe | Screen::Ring | Screen::Incoming | Screen::Call));
         let is_there = match self.settings.start {
+            _ if self.is_touch() => false,
             Start::Home => true,
             Start::Remote => self.screen == Some(Screen::Remote),
             Start::Desk => self.screen == Some(Screen::Desk),

@@ -59,7 +59,7 @@ impl Ui {
     pub(super) fn does_rail_show(&self) -> bool {
         let is_whole = matches!(self.screen, Some(Screen::Finder(_) | Screen::Roll(_))) || self.open_window().is_some();
         let is_opening = matches!(self.screen, Some(Screen::Grid(_))) && self.rolls.grid.opening() > 0.0;
-        self.look().has_rail && !is_whole && !is_opening && self.keys_up().is_none()
+        self.look().has_rail && !self.is_touch() && !is_whole && !is_opening && self.keys_up().is_none()
     }
 
     fn rail_line(&self) -> Option<(usize, usize)> {
@@ -81,7 +81,7 @@ impl Ui {
 
     // The screen the button and the wheel reach: none while the rail turns beside the screen it opened.
     pub(in crate::ui) fn entered_screen(&self) -> Option<Screen> {
-        self.screen.filter(|_| !self.does_rail_lead())
+        self.screen.filter(|_| self.is_touch() || !self.does_rail_lead())
     }
 
     pub(in crate::ui) fn does_rail_turn(&self) -> bool {

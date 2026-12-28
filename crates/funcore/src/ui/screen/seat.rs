@@ -40,7 +40,7 @@ pub(in crate::ui) struct RobotPlace {
 
 impl Ui {
     pub(in crate::ui) const fn does_robot_live(&self) -> bool {
-        !self.is_awaited || self.safe.window.is_open
+        !self.is_awaited && !self.is_touch() || self.safe.window.is_open
     }
 
     pub(in crate::ui) fn hush_robot(&mut self, is_hushed: bool, now_ns: u64) {

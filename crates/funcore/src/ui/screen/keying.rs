@@ -18,6 +18,7 @@ use crate::ui::grid::Grid;
 use crate::ui::item::Item;
 use crate::ui::robot::Reaction;
 use crate::ui::screen::Screen;
+use crate::ui::touch::CAMERA;
 use crate::ui::screen::desk::{PAIRING_CODE, fault_word};
 use crate::ui::screen::house::TOKEN_OR_ADDRESS;
 use crate::ui::view::lines::List;
@@ -73,7 +74,7 @@ const fn flaw_word(flaw: Flaw) -> &'static str {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-enum Step {
+pub(in crate::ui) enum Step {
     Asking,
     Scanning,
     Checking(String),
@@ -84,12 +85,12 @@ enum Step {
 
 // The window that takes by a scanned code what the device keeps: a key to one of the services, a tunnel's config, the connection to Home Assistant, or the pairing with werkbank.
 pub(crate) struct Keying {
-    subject: Scan,
-    step: Step,
+    pub(in crate::ui) subject: Scan,
+    pub(in crate::ui) step: Step,
     pub(crate) window: Window,
     pub(crate) grid: Grid,
     check: u32,
-    failure: Option<&'static str>,
+    pub(in crate::ui) failure: Option<&'static str>,
     last_scan: Option<Vec<u8>>,
     // The owner goes on without a key until the next start, or until a key kept meanwhile is refused.
     is_skipped: bool,
@@ -162,7 +163,7 @@ impl Ui {
     }
 
     // The service whose key is asked for next; none while each has one.
-    fn missing_key(&self) -> Option<Service> {
+    pub(in crate::ui) fn missing_key(&self) -> Option<Service> {
         self.kept_keys.unwrap_or_default().missing()
     }
 
@@ -223,7 +224,7 @@ impl Ui {
     }
 
     fn may_key_be_left(&self) -> bool {
-        self.kept_keys.is_none_or(Kept::is_whole) || self.keying.is_skipped
+        self.is_touch() || self.kept_keys.is_none_or(Kept::is_whole) || self.keying.is_skipped
     }
 
     // True while the key's window is open and may not be left; the tunnel's may always.
@@ -293,6 +294,14 @@ impl Ui {
         }
     }
 
+    // Scans at once, on a page of its own.
+    pub(in crate::ui) fn begin_scan(&mut self, subject: Scan) {
+        (self.keying.subject, self.keying.last_scan, self.keying.failure) = (subject, None, None);
+        (self.keying.window.is_open, self.keying.window.is_closing) = (false, false);
+        self.screen = Some(Screen::Key);
+        self.scan_key();
+    }
+
     fn ask_key(&mut self) {
         self.keying.step = Step::Asking;
         self.lay_key();
@@ -357,7 +366,7 @@ impl Ui {
     }
 
     // What the window tells of a key that works: which one it asks for next.
-    fn key_need(&self) -> &'static str {
+    pub(in crate::ui) fn key_need(&self) -> &'static str {
         match self.missing_key() {
             Some(Service::Claude) => "NOW A CLAUDE KEY",
             Some(Service::Gemini) => "NOW A GEMINI KEY",
@@ -610,6 +619,9 @@ impl Ui {
     }
 
     pub(crate) fn scan_square(&self) -> Rect {
+        if self.is_touch() {
+            return CAMERA;
+        }
         let room = self.ruler.under_bar();
         let side = room.w.min(room.h).max(0);
         room.centre(side, side)

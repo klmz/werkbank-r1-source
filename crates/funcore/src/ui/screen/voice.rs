@@ -93,10 +93,10 @@ pub(super) struct ScreenPage {
 // What such a screen keeps: its voice, whether its keys are up, the keys and how far their band stands down, the bids it made, its page, and its rows in their room.
 pub(crate) struct PageScreen {
     pub(crate) voice: Voice,
-    pub(super) is_typing: bool,
+    pub(in crate::ui) is_typing: bool,
     pub(in crate::ui) keys: Keyboard,
     pub(crate) band: Edge,
-    pub(super) bids: Vec<Bid>,
+    pub(in crate::ui) bids: Vec<Bid>,
     pub(super) page: Option<ScreenPage>,
     pub(in crate::ui) rows: TextRows,
     pub(in crate::ui) room: TextRoom<i32>,
@@ -129,7 +129,7 @@ impl PageScreen {
 
 #[derive(Default)]
 pub(crate) struct Voice {
-    pub(super) phase: Phase,
+    pub(in crate::ui) phase: Phase,
     pub(crate) stopwatch: Stopwatch,
     pub(crate) is_talking: bool,
 }
@@ -144,13 +144,13 @@ impl Voice {
     }
 
     // The press records for the job.
-    pub(super) fn listen<C>(&mut self, bids: &mut Vec<Bid<C>>) {
+    pub(in crate::ui) fn listen<C>(&mut self, bids: &mut Vec<Bid<C>>) {
         self.is_talking = true;
         bids.push(Bid::Listen);
     }
 
     // What was said goes to the job; true where something was said.
-    pub(super) fn send<C>(&mut self, bids: &mut Vec<Bid<C>>) -> bool {
+    pub(in crate::ui) fn send<C>(&mut self, bids: &mut Vec<Bid<C>>) -> bool {
         let was_talking = core::mem::take(&mut self.is_talking);
         if was_talking {
             bids.push(Bid::Send);
@@ -159,7 +159,7 @@ impl Voice {
     }
 
     // A recording that runs is given up; true where one ran.
-    pub(super) fn discard<C>(&mut self, bids: &mut Vec<Bid<C>>) -> bool {
+    pub(in crate::ui) fn discard<C>(&mut self, bids: &mut Vec<Bid<C>>) -> bool {
         let was_talking = core::mem::take(&mut self.is_talking);
         if was_talking {
             bids.push(Bid::Drop);
@@ -167,7 +167,7 @@ impl Voice {
         was_talking
     }
 
-    pub(super) fn write_word(&self, now_ns: u64, text: &mut String) -> bool {
+    pub(in crate::ui) fn write_word(&self, now_ns: u64, text: &mut String) -> bool {
         let word = match self.phase {
             Phase::Idle => return false,
             Phase::Failed(cause) => cause_word(cause),
@@ -717,7 +717,7 @@ impl Ui {
     // The press that turns the screen on, out of a sleep where `has_slept`, else out of the dark: it clicks nothing, and held as long as a hold to talk takes it talks, out of a sleep to the robot from the screen that woke, out of the dark as a hold on the screen that shows does.
     pub(super) fn press_waking(&mut self, has_slept: bool, now_ns: u64) {
         let is_shut = self.safe.is_shut || self.keying.window.is_open;
-        if !self.is_button_down || is_shut || matches!(self.screen, Some(Screen::Key | Screen::Safe)) {
+        if !self.is_button_down || self.is_touch() || is_shut || matches!(self.screen, Some(Screen::Key | Screen::Safe)) {
             return;
         }
         let is_left = self.entered_screen().and_then(VoiceId::of).is_some_and(VoiceId::is_left_waking);

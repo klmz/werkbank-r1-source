@@ -26,6 +26,29 @@ enum Sending {
     Failed,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SayingState {
+    There,
+    UnderWay,
+    Failed,
+}
+
+/// A message of a thread.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Saying<'a> {
+    pub(crate) from: &'a str,
+    pub(crate) is_mine: bool,
+    pub(crate) text: &'a str,
+    pub(crate) state: SayingState,
+}
+
+impl Saying<'_> {
+    fn of(message: &Message) -> Saying<'_> {
+        let Message { from, is_mine, text, .. } = message;
+        Saying { from, is_mine: *is_mine, text, state: SayingState::There }
+    }
+}
+
 struct Outgoing {
     place: Place,
     text: String,
@@ -278,6 +301,30 @@ impl Book {
             (false, IN_REVIEW) => "**Hold the button to approve it with your PIN.**",
             (false, _) => "",
         });
+    }
+
+    /// What was said in the thread the page shows, oldest first, with what is still on its way there.
+    pub(crate) fn sayings(&self) -> Vec<Saying<'_>> {
+        let own = self.outgoing.iter().filter(|out| Some(&out.place) == self.page.as_ref()).map(|out| {
+            let state = match out.sending {
+                Sending::UnderWay => SayingState::UnderWay,
+                Sending::Sent => SayingState::There,
+                Sending::Failed => SayingState::Failed,
+            };
+            Saying { from: "", is_mine: true, text: &out.text, state }
+        });
+        self.messages.iter().flatten().map(Saying::of).chain(own).collect()
+    }
+
+    /// The proposal the page shows: its title, and its summary and body.
+    pub(crate) fn proposal_words(&self) -> Option<(&str, String)> {
+        let proposal = self.proposal.as_ref()?;
+        Some((&proposal.title, format!("{}\n\n{}", proposal.summary.trim(), proposal.body.trim())))
+    }
+
+    /// True where the proposal waits for the owner, who may approve it on werkbank's page alone.
+    pub(crate) fn needs_page(&self) -> bool {
+        self.proposal.as_ref().is_some_and(|proposal| proposal.status == IN_REVIEW && proposal.needs_page)
     }
 
     /// The page's words, as a room of text lays them.

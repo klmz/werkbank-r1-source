@@ -129,6 +129,8 @@ pub(super) enum Screen {
     Desk,
     DeskPage,
     DeskPin,
+    // The settings, for the finger.
+    Setup,
     Key,
     Safe,
 }

@@ -20,10 +20,12 @@ pub(crate) enum KeyboardId {
     Desk,
     // The keys of the PIN that approves there and of the voice key.
     DeskKeys,
+    // The keys a card's value is typed on, over any page.
+    Card,
 }
 
 impl KeyboardId {
-    pub(super) const ALL: [KeyboardId; 12] = [
+    pub(super) const ALL: [KeyboardId; 13] = [
         KeyboardId::Password,
         KeyboardId::Pin,
         KeyboardId::Passphrase,
@@ -36,6 +38,7 @@ impl KeyboardId {
         KeyboardId::House,
         KeyboardId::Desk,
         KeyboardId::DeskKeys,
+        KeyboardId::Card,
     ];
 }
 
@@ -54,6 +57,7 @@ impl Ui {
             KeyboardId::House => &self.house.keys,
             KeyboardId::Desk => &self.desk.page.keys,
             KeyboardId::DeskKeys => &self.desk.keys,
+            KeyboardId::Card => &self.front.keys,
         }
     }
 
@@ -71,6 +75,7 @@ impl Ui {
             KeyboardId::House => &mut self.house.keys,
             KeyboardId::Desk => &mut self.desk.page.keys,
             KeyboardId::DeskKeys => &mut self.desk.keys,
+            KeyboardId::Card => &mut self.front.keys,
         }
     }
 
@@ -84,7 +89,9 @@ impl Ui {
             KeyboardId::Chat | KeyboardId::Pokedex | KeyboardId::Signal | KeyboardId::Web | KeyboardId::Desk => {
                 self.ruler.typed_cells().0
             }
-            KeyboardId::Spelling | KeyboardId::CallSearch | KeyboardId::House => self.ruler.typed_cells().1,
+            KeyboardId::Spelling | KeyboardId::CallSearch | KeyboardId::House | KeyboardId::Card => {
+                self.ruler.typed_cells().1
+            }
         }
     }
 
@@ -96,6 +103,9 @@ impl Ui {
     }
 
     pub(in crate::ui) fn keys_up(&self) -> Option<KeyboardId> {
+        if self.is_card_typing() {
+            return Some(KeyboardId::Card);
+        }
         match self.entered_screen() {
             Some(screen) if let Some(id) = screen.keys() => Some(id),
             Some(Screen::Safe) => Some(KeyboardId::Passphrase),
@@ -137,6 +147,7 @@ impl Ui {
             KeyboardId::House => self.enter_house(now_ns),
             KeyboardId::Desk => self.send_desk(now_ns),
             KeyboardId::DeskKeys => self.enter_desk(now_ns),
+            KeyboardId::Card => self.enter_card(now_ns),
         }
     }
 }

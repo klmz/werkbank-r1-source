@@ -40,7 +40,7 @@ impl Ui {
         self.pin.typed.take()
     }
 
-    pub(super) fn open_pin(&mut self) {
+    pub(in crate::ui) fn open_pin(&mut self) {
         self.pin.keys.begin_digits(*PIN_DIGITS.start(), *PIN_DIGITS.end());
         (self.screen, self.pin.is_shown) = (Some(Screen::Pin), false);
     }

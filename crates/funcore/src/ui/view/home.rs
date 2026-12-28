@@ -61,6 +61,9 @@ impl Ui {
     }
 
     pub(in crate::ui) fn does_line_show(&self, is_line: impl Fn(Content) -> bool) -> bool {
+        if self.does_front_show() {
+            return self.screen == Some(crate::ui::screen::Screen::Setup);
+        }
         let level = self.tree.level();
         let is_shown = |item: usize| level.node(item).is_some_and(|node| is_line(node.content));
         self.screen.is_none()

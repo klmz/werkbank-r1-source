@@ -24,6 +24,7 @@ FACES = [
     ("title", "literata", "opsz", {"opsz": 24, "wght": 400}, 33, 42, 32, 0.0, False),
     ("figure", "literata", "opsz", {"opsz": 48, "wght": 300}, 62, 64, 53, 0.0, True),
     ("name", "commissioner", "wght", {"wght": 600}, 24, 32, 24, 0.0, False),
+    ("read", "commissioner", "wght", {"wght": 400}, 24, 32, 24, 0.0, False),
     ("body", "commissioner", "wght", {"wght": 400}, 20, 24, 18, 0.0, False),
     ("strong", "commissioner", "wght", {"wght": 650}, 20, 24, 18, 0.0, False),
     ("label", "commissioner", "wght", {"wght": 600}, 15, 24, 17, 1.8, False),

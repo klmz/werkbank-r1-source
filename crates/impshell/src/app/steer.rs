@@ -223,8 +223,11 @@ impl App {
             self.parts.curator.ask(bids);
         }
         let settings = self.ui.settings();
-        let (period, limits) = (settings.signal_wake, (Limits::from(&settings), !settings.is_text_only));
-        self.parts.signal.want(self.ui.signal_view(), self.ui.is_awake(), period, limits);
+        // The interface for the finger has no Signal, which then neither connects nor wakes the device.
+        let is_hidden = self.ui.is_touch();
+        let period = if is_hidden { 0 } else { settings.signal_wake };
+        let limits = (Limits::from(&settings), !settings.is_text_only);
+        self.parts.signal.want(self.ui.signal_view(), self.ui.is_awake() && !is_hidden, period, limits);
         self.parts.signal.want_media(
             self.ui.signal_playing(),
             self.ui.signal_pictures_wanted(),

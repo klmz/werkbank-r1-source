@@ -19,7 +19,8 @@ use r1_funcore::domain::cost::{Figure, to_figures};
 use r1_funcore::domain::device::{self, Part};
 use r1_funcore::domain::dialogue::Turn;
 use r1_funcore::domain::gallery::{Kind, Label, Stamp, Thumbnail};
-use r1_funcore::domain::house::{Access, Piece, State as HouseState};
+use r1_funcore::domain::desk::{self, Place, State as DeskState};
+use r1_funcore::domain::house::{self, Access, Piece, State as HouseState};
 use r1_funcore::domain::magic::{Progress, Stage};
 use r1_funcore::domain::memos::state::Report as NotesReport;
 use r1_funcore::domain::memos::{Memo, Request};
@@ -533,7 +534,7 @@ const COST_DELAY_NS: u64 = 150_000_000;
 const LEDGER: &str = "2026-10 15 6390 15360 6585 632580 3 240 352380 18000 3 2100 2 70000 1 50000 2 30000 12 40000 5 50000 4 900 1 800 1 6000 1 5000 2 400 3 3000 2 4000\n2026-09 39 16614 39936 17121 916188 0 0 916188 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 
 const PIXEL_BLOCK: usize = 8;
-const USAGE: &str = "usage: shot debug OUT.png | shot themes FOLDER (of the theme SHOT_THEME names alone, where it names one) | shot turned FOLDER DEGREES | shot motion FOLDER STEP_MS FRAMES | shot icons OUT.png FILE.svg... | shot strip OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot roll OUT.png pictures|videos COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot finder OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot wifi OUT.png COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot cost OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot clock OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot notes OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot news OUT.png FILE.md FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot talk OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot robot OUT.png FROM_MS SECONDS | shot gesture OUT.png NUMBER EVERY [mirrored] | shot budget FROM_MS SECONDS STIR_S | shot summary OUT.pdf FILE.md NAME [SECONDS]\n\
+const USAGE: &str = "usage: shot debug OUT.png | shot themes FOLDER (of the theme SHOT_THEME names alone, where it names one) | shot touch FOLDER | shot turned FOLDER DEGREES | shot motion FOLDER STEP_MS FRAMES | shot icons OUT.png FILE.svg... | shot strip OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot roll OUT.png pictures|videos COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot finder OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot wifi OUT.png COUNT FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot cost OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot clock OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot notes OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot news OUT.png FILE.md FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot talk OUT.png FROM_MS STEP_MS FRAMES [MS:EVENT]... | shot robot OUT.png FROM_MS SECONDS | shot gesture OUT.png NUMBER EVERY [mirrored] | shot budget FROM_MS SECONDS STIR_S | shot summary OUT.pdf FILE.md NAME [SECONDS]\n\
                      events: up, down (wheel), press, release (button), touch:X:Y, lift, plug, unplug, low (battery), wake, pickup and tilt:DEGREES (the accelerometer's), of the pixel cam joined, reached, sent, answered, kept, refused, of the camera taken, merging, finishing, developed and art, and of the asking for the time set, notime; the times of a roll, of the photo viewfinder, of the list of networks, of the cost, of the clock's screen, of the notes, of the news and of the translator count from when it has opened; a summary with SECONDS is a note's, one without a conversation's; what is filmed from FROM_MS stands in the theme SHOT_THEME names, stage, dial, deck, terminal, companion, rail, pads or werkbank, Stage where it names none, each frame shrunk by SHOT_SHRINK, 2 where it names none";
 
 struct Canvas {
@@ -1736,6 +1737,147 @@ fn budget(from_ms: u64, seconds: u64, stir_s: u64) {
     );
 }
 
+const DESK_PROJECTS: &str = r#"{"projects":[{"id":"app-a","name":"Maple","waiting":{"reviews":2,"questions":1}},{"id":"app-b","name":"Birch","waiting":{"reviews":0,"questions":1}},{"id":"app-c","name":"Garden planner"},{"id":"app-d","name":"Bookkeeping"}]}"#;
+const DESK_BOARD: &str = r#"{"reviews":[{"id":72,"title":"A door for the device"},{"id":74,"title":"Search that also finds what was said in the older chats"}],"tickets":[{"proposal":70,"ticket":2,"title":"Draw the page","column":"claimed"},{"proposal":70,"ticket":3,"title":"Send a note when a build is done","column":"review"}]}"#;
+const DESK_THREADS: &str = r#"{"threads":[{"id":3,"title":"Main"},{"id":4,"title":"Colours of the page"}]}"#;
+const DESK_MESSAGES: &str = r#"{"messages":[{"seq":7,"from":"Claude","mine":false,"text":"The new build is in. It took nine minutes."},{"seq":8,"from":"me","mine":true,"text":"Is the new firmware done?"},{"seq":9,"from":"Claude","mine":false,"text":"Yes, **all** of it:\n\n- the board\n- the chat, with `push to talk`\n- approving with a PIN\n\nShall I start on the next one?"},{"seq":10,"from":"me","mine":true,"text":"Go ahead."}]}"#;
+const DESK_PROPOSAL: &str = r###"{"id":72,"title":"A door for the device","summary":"The device gets its own way in, so that it can show the board and take an approval.","status":"review","revision":1,"body":"## What changes\n\n- A page where the owner **pairs** the device by a code.\n- A token that can be taken back at any time.\n- Approving asks for a PIN of six digits.\n\n## What it costs\n\n| Part | Days |\n| --- | --- |\n| The page | 1 |\n| The token | 2 |\n\nNothing else changes. The page that is there now stays as it is, and what is approved there is approved here.","needsPage":false}"###;
+const HOUSE_CARDS: &str = r#"{"cards":[{"id":"door","title":"Someone is at the door","subtitle":"Front door, just now","priority":2,"updated_at":9,"body":[{"type":"text","text":"The bell rang and nobody has opened yet."},{"type":"button","label":"Open the door","style":"primary","action":"open"},{"type":"button","label":"Sound the alarm","style":"danger","action":"alarm"}]},{"id":"robbie","title":"Shall Robbie vacuum?","updated_at":8,"body":[{"type":"entity","entity_id":"vacuum.robbie","label":"Robbie"},{"type":"switch","key":"mop","label":"Mop too"},{"type":"slider","key":"power","label":"Power","min":0,"max":10,"step":1,"value":5},{"type":"select","key":"room","label":"Room","options":["Hall","Kitchen"],"value":"Kitchen"},{"type":"text_field","key":"note","label":"A note"},{"type":"button","label":"Vacuum","style":"primary","action":"start"}]}]}"#;
+
+// The interface for the finger, with werkbank's thread answering what it asks.
+struct Finger<'a> {
+    ui: Ui,
+    desk: DeskState,
+    now: u64,
+    folder: &'a str,
+}
+
+impl Finger<'_> {
+    fn pass(&mut self) {
+        self.now = run_to_rest(&mut self.ui, self.now);
+        self.desk.want(self.ui.desk_place());
+        while let desk::Next::Do(desk::Task::Look(look)) = self.desk.next(self.now / NANOS_PER_SECOND) {
+            let answers = match look.place {
+                Place::Projects => vec![DESK_PROJECTS],
+                Place::Project(_) => vec![DESK_BOARD, DESK_THREADS],
+                Place::Thread { .. } => vec![DESK_MESSAGES],
+                Place::Proposal { .. } => vec![DESK_PROPOSAL],
+            };
+            let answers: Vec<Vec<u8>> = answers.into_iter().map(|answer| answer.as_bytes().to_vec()).collect();
+            self.desk.end_look(Ok(look.read(&answers).expect("werkbank answers")), self.now / NANOS_PER_SECOND);
+        }
+        self.ui.take_desk_report(self.desk.take_report(), self.now);
+        serve_all(&mut self.ui, self.now);
+        self.now = run_to_rest(&mut self.ui, self.now);
+    }
+
+    fn put(&mut self, x: i32, y: i32) {
+        self.now += FRAME_NS;
+        self.ui.handle(Event::TouchAt { x, y }, self.now);
+    }
+
+    fn lift(&mut self) {
+        self.now += FRAME_NS;
+        self.ui.handle(Event::TouchUp, self.now);
+        self.pass();
+    }
+
+    fn tap(&mut self, x: i32, y: i32) {
+        self.put(x, y);
+        self.lift();
+    }
+
+    fn drag(&mut self, y: i32, to: i32) {
+        const STEPS: i32 = 12;
+        (0..=STEPS).for_each(|step| self.put(WIDTH as i32 / 2, y + (to - y) * step / STEPS));
+        self.now += NANOS_PER_SECOND;
+        self.lift();
+    }
+
+    fn shoot(&mut self, name: &str) {
+        let mut picture = Canvas::new(WIDTH, HEIGHT);
+        self.ui.render_over(&mut picture.surface(), self.now, None);
+        picture.save(&format!("{}/{name}.png", self.folder));
+    }
+
+    fn show_cards(&mut self, json: &str) {
+        let mut state = HouseState::default();
+        state.next(0);
+        state.end_read(Some(Access::new(&[7; 16]).with(Piece::parse(HOUSE_CODE).expect("an address and a token"))));
+        state.want(true, Some(Vec::new()), 0);
+        state.next(0);
+        let cards = house::read_cards(json.as_bytes()).expect("the cards");
+        state.end_look(Ok(house::Found { cards, states: vec![("vacuum.robbie".into(), "docked".into())] }), 0);
+        self.ui.take_house_report(state.take_report(), self.now);
+        self.pass();
+    }
+}
+
+fn touch(folder: &str) {
+    std::fs::create_dir_all(folder).unwrap_or_else(|e| panic!("{folder}: {e}"));
+    let mut desk = DeskState::default();
+    desk.end_read(desk::Access::default());
+    let mut hand = Finger { ui: full_ui(Theme::Werkbank).with_touch(), desk, now: 0, folder };
+    hand.pass();
+    hand.shoot("home_new");
+    hand.tap(240, 598);
+    hand.shoot("desk_new");
+    show_house(&mut hand.ui);
+    let token = format!(r#"{{"token":"wbr_{}"}}"#, "a".repeat(43));
+    hand.desk.end_read(desk::Access::from_pairing("https://desk.example.org/r1", token.as_bytes()).expect("a pairing"));
+    hand.tap(80, 598);
+    hand.shoot("home");
+    hand.drag(500, 180);
+    hand.shoot("home_foot");
+    hand.drag(180, 600);
+    hand.tap(240, 598);
+    hand.shoot("desk");
+    hand.tap(200, 110);
+    hand.shoot("project");
+    hand.tap(200, 160);
+    hand.shoot("proposal");
+    hand.tap(240, 600);
+    hand.tap(90, 200);
+    hand.tap(240, 320);
+    hand.shoot("pin");
+    hand.tap(30, 30);
+    hand.tap(30, 30);
+    hand.tap(200, 414);
+    hand.shoot("chat");
+    hand.put(300, 600);
+    hand.ui.set_microphone(SAMPLE_PEAK);
+    hand.now = run_to_rest(&mut hand.ui, hand.now);
+    hand.shoot("chat_talking");
+    hand.lift();
+    hand.tap(50, 600);
+    for (x, y) in [(120, 350), (24, 430), (450, 350)] {
+        hand.tap(x, y);
+    }
+    hand.shoot("chat_typing");
+    hand.show_cards(HOUSE_CARDS);
+    hand.shoot("card_over_typing");
+    hand.tap(100, 600);
+    hand.shoot("card_inputs");
+    hand.tap(100, 600);
+    for _ in 0..4 {
+        hand.tap(30, 30);
+    }
+    hand.tap(400, 598);
+    hand.shoot("settings");
+    hand.drag(520, 100);
+    hand.shoot("settings_middle");
+    hand.drag(540, 80);
+    hand.drag(540, 80);
+    hand.shoot("settings_foot");
+    hand.drag(100, 600);
+    hand.drag(100, 600);
+    hand.drag(100, 600);
+    hand.tap(200, 150);
+    hand.shoot("networks");
+    hand.tap(200, 260);
+    hand.shoot("network");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1744,6 +1886,7 @@ fn main() {
     match words[..] {
         ["debug", out] => debug(out),
         ["themes", folder] => themes(folder),
+        ["touch", folder] => touch(folder),
         ["turned", folder, degrees] => {
             home_turns(folder, degrees.parse().unwrap_or_else(|_| panic!("{degrees:?} is not a number\n{USAGE}")))
         }

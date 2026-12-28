@@ -195,7 +195,7 @@ impl Ui {
             is_ring: self.screen == Some(Screen::Ring),
             is_incoming: self.screen == Some(Screen::Incoming),
             has_row,
-            is_metered: self.meter_place().is_some(),
+            is_metered: self.meter_place().is_some() || self.is_touch() && self.desk.page.voice.is_talking,
             level: self.block_aims(),
             volume: self.step_aims(),
             sounds: self.sound_aims(),

@@ -7,6 +7,7 @@ const MAX_DEPTH: usize = 6;
 const MAX_CARDS: usize = 40;
 const MAX_NODES: usize = 60;
 const DEFAULT_MAX: f64 = 100.0;
+const DEFAULT_TITLE: &str = "HOME ASSISTANT";
 const DEFAULT_CONFIRM: &str = "ENTER A VALUE";
 
 /// How a button is meant.
@@ -209,7 +210,9 @@ fn read_card(json: &str) -> Option<Card> {
     let (id, title) = (text_at(json, &["id"]).map(unescape).filter(|id| !id.is_empty())?, text(json, "title"));
     let mut nodes = Vec::new();
     add_nodes(json, "body", 0, &mut nodes);
-    (title.is_some() || !nodes.is_empty()).then(|| Card {
+    // A card that says nothing this reads is shown all the same: someone meant it to be seen.
+    let title = title.or_else(|| nodes.is_empty().then(|| DEFAULT_TITLE.into()));
+    Some(Card {
         id,
         title,
         subtitle: text(json, "subtitle"),
@@ -260,7 +263,7 @@ pub(super) mod tests {
     #[test]
     fn cards_in_order() {
         let cards = read_cards(CARDS.as_bytes()).unwrap();
-        assert_eq!(cards.iter().map(|card| card.id.as_str()).collect::<Vec<_>>(), ["first", "ask", "old"]);
+        assert_eq!(cards.iter().map(|card| card.id.as_str()).collect::<Vec<_>>(), ["first", "ask", "old", "empty"]);
         assert_eq!(cards[1].subtitle.as_deref(), Some("Nobody's home"), "on one line");
         assert_eq!(cards[1].nodes.len(), 11, "rows are taken apart, and what is unknown is passed over");
         assert_eq!(read_cards(b"{\"cards\": []}"), Some(vec![]));
@@ -296,9 +299,15 @@ pub(super) mod tests {
             let (open, close) = (r#"{"type": "row", "children": ["#.repeat(depth), "]}".repeat(depth));
             let card =
                 format!(r#"{{"cards": [{{"id": "a", "body": [{open}{{"type": "text", "text": "x"}}{close}]}}]}}"#);
-            read_cards(card.as_bytes()).unwrap().len()
+            match read_cards(card.as_bytes()).unwrap().remove(0) {
+                Card { title: Some(title), .. } => title,
+                Card { mut nodes, .. } => match nodes.remove(0) {
+                    Node::Text { text } => text,
+                    node => panic!("{node:?}"),
+                },
+            }
         };
-        assert_eq!((deep(MAX_DEPTH), deep(MAX_DEPTH + 1)), (1, 0));
+        assert_eq!((deep(MAX_DEPTH), deep(MAX_DEPTH + 1)), ("x".into(), DEFAULT_TITLE.into()));
         let slider = read_node(r#"{"type": "slider", "key": "s", "min": 5, "max": 1, "value": 90}"#);
         assert!(matches!(slider, Some(Node::Slider { min: 5.0, max: 6.0, value: 6.0, .. })));
     }

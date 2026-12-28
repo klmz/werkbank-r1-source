@@ -85,6 +85,11 @@ impl Kept {
         self
     }
 
+    #[must_use]
+    pub(crate) const fn has(self, service: Service) -> bool {
+        self.0[service as usize]
+    }
+
     /// The first service whose key is lacking; none once each has one.
     pub fn missing(self) -> Option<Service> {
         Service::ALL.into_iter().find(|service| !self.0[*service as usize])
