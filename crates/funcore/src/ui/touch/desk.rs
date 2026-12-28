@@ -9,6 +9,7 @@ use crate::domain::voice::Phase;
 use crate::gfx::Rect;
 use crate::ui::Ui;
 use crate::ui::screen::desk::fault_word;
+use crate::ui::screen::voice::Voice;
 use crate::ui::speech::to_phrase;
 use alloc::format;
 use alloc::string::String;
@@ -137,51 +138,61 @@ impl Ui {
         let foot = if self.desk.page.is_typing {
             self.typing_foot()
         } else if self.desk.page.voice.is_talking {
-            self.talking_foot()
+            self.talking_foot("send", false)
         } else {
-            self.resting_foot(now_ns)
+            let idle = ("Hold anywhere to talk, tap here to type", Some(Act::Type));
+            self.resting_foot(&self.desk.page.voice, idle, now_ns)
         };
         let page = self.to_page(key_of("thread", &[&format!("{:?}", book.thread())]), stack, Some(foot));
         Page { is_from_foot: page.height > page.foot - page.top, ..page }
     }
 
     // What a hold does here, or what became of the last one.
-    fn resting_foot(&self, now_ns: u64) -> (i32, Stack<'_>) {
-        let (top, roles, voice) = (self.ruler.height - FOOT, self.roles, &self.desk.page.voice);
+    pub(super) fn resting_foot(
+        &self,
+        voice: &Voice,
+        (idle, act): (&str, Option<Act>),
+        now_ns: u64,
+    ) -> (i32, Stack<'_>) {
+        let (top, roles) = (self.ruler.height - FOOT, self.roles);
         let mut foot = self.to_stack(top);
         let area = Rect::new(0, top, self.ruler.width, FOOT);
-        foot.plate(area, roles.background, Some(Act::Type));
+        foot.plate(area, roles.background, act);
         foot.rule(top);
         let mut word = String::new();
         let (words, colour) = match voice.phase {
             _ if self.is_speech_keyless() && self.is_key_refused(Service::Gemini) => {
                 ("Gemini refused the key. Hold to scan one", roles.alert)
             }
-            _ if self.is_speech_keyless() => ("No Gemini key: hold to scan it, tap to type", roles.alert),
+            _ if self.is_speech_keyless() => ("No Gemini key: hold to scan it", roles.alert),
             Phase::Failed(cause) if let Some(words) = failure_words(cause) => (words, roles.alert),
             phase if voice.write_word(now_ns, &mut word) => {
                 word = to_phrase(&word);
                 (word.as_str(), if matches!(phase, Phase::Failed(_)) { roles.alert } else { roles.glow })
             }
-            _ => ("Hold anywhere to talk, tap here to type", roles.text_dim),
+            _ => (idle, roles.text_dim),
         };
         foot.centred(area, Size::Small, words, colour);
         (top, foot)
     }
 
-    fn talking_foot(&self) -> (i32, Stack<'_>) {
+    // The microphone's level, and what ends what is said: letting go, or a tap where nothing is held.
+    pub(super) fn talking_foot(&self, deed: &str, is_hands_free: bool) -> (i32, Stack<'_>) {
         let (top, roles) = (self.ruler.height - TALK, self.roles);
         let mut foot = self.to_stack(top);
-        foot.plate(Rect::new(0, top, self.ruler.width, TALK), roles.surface(), None);
+        let area = Rect::new(0, top, self.ruler.width, TALK);
+        foot.plate(area, roles.surface(), is_hands_free.then_some(Act::Said));
         foot.add(Rect::new(MARGIN, top + 24, foot.width, 64), Look::Meter, None);
-        let (words, colour) = if self.is_talk_leaving() {
-            ("Let go to throw it away", roles.alert)
+        let (words, colour) = if is_hands_free {
+            (format!("Tap here to {deed}"), roles.text)
+        } else if self.is_talk_leaving() {
+            (String::from("Let go to throw it away"), roles.alert)
         } else if self.front.button_ns.is_some() {
-            ("Let go to send", roles.text)
+            (format!("Let go to {deed}"), roles.text)
         } else {
-            ("Let go to send, slide up to cancel", roles.text)
+            (format!("Let go to {deed}, slide up to cancel"), roles.text)
         };
-        foot.centred(Rect::new(0, top + 96, self.ruler.width, 44), Size::Small, words, colour);
+        foot.centred(Rect::new(0, top + 96, self.ruler.width, 44), Size::Small, &words, colour);
         (top, foot)
     }
 

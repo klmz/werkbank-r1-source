@@ -166,6 +166,14 @@ impl App {
                 let said = self.parts.desk_talk.latest();
                 self.cycle.note_change(self.ui.take_desk_said(said, now));
             }
+            Source::Keyboard => {
+                let report = self.parts.keyboard.latest();
+                self.cycle.note_change(self.ui.take_keyboard_report(report));
+            }
+            Source::Dictation => {
+                let said = self.parts.dictation.latest();
+                self.cycle.note_change(self.ui.take_dictation(said, now));
+            }
             Source::HouseAlarm => {
                 self.house_alarm.acknowledge();
                 self.house_at.forget();

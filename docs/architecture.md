@@ -68,7 +68,7 @@ The split keeps every decision deterministic and tested on the host, ensures the
 
 funcore's modules stand in layers, each importing only lower ones: `base`; `crypto`, `gfx`, `codec`; `hw`, `input`, `fs`, `net`; `storage`; `logs`, `cell`, `ai`, `signal`; `wifi`; `domain`; `ui`.
 
-impshell's modules stand in layers the same way: `sys`; `sync`; `pool`, `crew`; `clock`; `crypto`; `storage`; `usb`; `display`, `input`, `media`, `power`; `sound`; `cell`; `wifi`; `net`; `ai`, `timekeeper`; `backlog`, `voiced`; the features (`about`, `aloud`, `bell`, `calls`, `camera`, `chat`, `cost`, `desk`, `gallery`, `house`, `magic`, `memos`, `news`, `pokedex`, `remote`, `router`, `rundown`, `signal`, `translator`, `web`), none of which imports another; `app`; `pid1`.
+impshell's modules stand in layers the same way: `sys`; `sync`; `pool`, `crew`; `clock`; `crypto`; `storage`; `usb`; `display`, `input`, `media`, `power`; `sound`; `cell`; `wifi`; `net`; `ai`, `timekeeper`; `backlog`, `voiced`; the features (`about`, `aloud`, `bell`, `calls`, `camera`, `chat`, `cost`, `desk`, `gallery`, `house`, `keyboard`, `magic`, `memos`, `news`, `pokedex`, `remote`, `router`, `rundown`, `signal`, `translator`, `web`), none of which imports another; `app`; `pid1`.
 
 ## Rules for every change
 

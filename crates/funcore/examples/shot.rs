@@ -1919,6 +1919,12 @@ fn touch(folder: &str) {
     hand.shoot("networks");
     hand.tap(200, 90);
     hand.shoot("network");
+    let mut computer = Finger { ui: full_ui(Theme::Werkbank).with_touch(), desk: DeskState::default(), now: 0, folder };
+    let mut keyboard = r1_funcore::domain::keyboard::State::default();
+    keyboard.stand(r1_funcore::domain::keyboard::Standing::default(), false);
+    let _ = computer.ui.take_keyboard_report(keyboard.take_report());
+    (0..3).for_each(|_| computer.drag(LEFT.0, LEFT.1));
+    computer.shoot("computer_new");
 }
 
 fn main() {

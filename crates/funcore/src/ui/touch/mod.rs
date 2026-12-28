@@ -2,6 +2,7 @@
 
 mod act;
 mod card;
+mod computer;
 mod desk;
 mod finger;
 mod flow;
@@ -23,7 +24,7 @@ use crate::gfx::key::Key;
 use crate::gfx::motion::{Clock, Edge, PULL, REST_DISTANCE};
 use crate::gfx::pen::Pen;
 use crate::ui::keys::draw_keys;
-use act::{Act, Choice, Column, Leaf};
+use act::{Act, Choice, Leaf};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -32,6 +33,7 @@ use flow::Flow;
 use page::{MARGIN, Page, Painter, Stack};
 use shift::{Shift, Spot, Way};
 
+pub(super) use act::Column;
 pub(super) use typed::CAMERA;
 
 // The mark that tells which column shows, while they move.
@@ -245,6 +247,7 @@ impl Ui {
             None | Some(
                 Screen::Remote
                     | Screen::Setup
+                    | Screen::Computer
                     | Screen::Desk
                     | Screen::DeskPage
                     | Screen::DeskPin
@@ -260,10 +263,15 @@ impl Ui {
         self.is_touch() && is_drawn
     }
 
+    pub(in crate::ui) const fn front_column(&self) -> Column {
+        self.front.column
+    }
+
     const fn column_screen(&self) -> Screen {
         match self.front.column {
             Column::Home => Screen::Remote,
             Column::Proposals | Column::Chats => Screen::Desk,
+            Column::Computer => Screen::Computer,
         }
     }
 
@@ -406,6 +414,7 @@ impl Ui {
         let mut flows = core::mem::take(&mut self.front.flows);
         let page = match (self.screen, self.front.leaf) {
             (Some(Screen::Desk), _) => self.column_page(self.front.column),
+            (Some(Screen::Computer), _) => self.computer_page(now_ns),
             (Some(Screen::DeskPage), _) => self.desk_words_page(&mut flows, now_ns),
             (Some(Screen::DeskPin), _) => self.pin_page(true),
             (Some(Screen::Pin), _) => self.pin_page(false),
@@ -475,9 +484,9 @@ impl Ui {
             Way::Beside => {
                 self.draw_ground(pen, painter, page, (at, 0));
                 self.draw_ground(pen, painter, other, (if at < 0 { at + width } else { at - width }, 0));
-                let third = width / 3;
-                let mark = self.front.column.place() * third - at * third / width;
-                pen.fill(Rect::new(mark, 0, third, MARK), painter.colour(self.roles.glow));
+                let share = width / Column::COUNT;
+                let mark = self.front.column.place() * share - at * share / width;
+                pen.fill(Rect::new(mark, 0, share, MARK), painter.colour(self.roles.glow));
             }
             Way::Own | Way::Other => {
                 let (over, under) = if way == Way::Own { (page, other) } else { (other, page) };

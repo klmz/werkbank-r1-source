@@ -6,9 +6,12 @@ use crate::base::pixel::PixelFormat;
 use crate::domain::desk::{Access, Order as DeskOrder, Place, State as DeskState, Task};
 use crate::domain::house::tests::access;
 use crate::domain::house::{self, Order as HouseOrder, State as HouseState};
+use crate::domain::keyboard::{self, Order as KeyboardOrder, Report as KeyboardReport, Stage, Standing};
 use crate::domain::remote::{Link, Next, Order as RemoteOrder, Row, State as RemoteState, Talk};
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Settings};
+use crate::domain::voice::Bid;
+use crate::hw::bluetooth::keys::{Key as BluetoothKey, Layout};
 use crate::hw::power::Power;
 use crate::input::Event;
 use crate::ui::screen::action::Action;
@@ -217,11 +220,13 @@ fn columns() {
     hand.swipe((400, 300), (330, 300), 80);
     assert_eq!(column(&hand), (Column::Proposals, Some(Screen::Desk)), "a small quick one does");
     hand.swipe_left();
-    hand.swipe_left();
     assert_eq!(column(&hand), (Column::Chats, Some(Screen::Desk)));
+    hand.swipe_left();
+    hand.swipe_left();
+    assert_eq!(column(&hand), (Column::Computer, Some(Screen::Computer)), "nor right of the last");
     assert!(hand.ui.front.shift.is_none() && !hand.ui.is_animating(), "it came to rest");
     hand.swipe_right();
-    assert_eq!(hand.ui.front.column, Column::Proposals);
+    assert_eq!(hand.ui.front.column, Column::Chats);
 }
 
 #[test]
@@ -624,4 +629,97 @@ fn frames_drawn_over_match_whole_ones() {
         core::mem::swap(&mut other.ui.display_list, &mut hand.ui.display_list);
         assert!(kept == fresh, "step {step}");
     }
+}
+
+impl Hand {
+    // Has the keyboard stand so, on its page.
+    fn stand(&mut self, stage: Stage, is_paired: bool) {
+        let standing = Standing { stage, is_paired, ..Standing::default() };
+        let _ = self.ui.take_keyboard_report(KeyboardReport { standing: Some(standing) });
+        self.wait(MS);
+    }
+
+    fn open_computer(&mut self) {
+        self.keep(Kept::default().with(Service::Gemini));
+        (0..3).for_each(|_| self.swipe_left());
+        assert_eq!((self.ui.front.column, self.ui.screen), (Column::Computer, Some(Screen::Computer)));
+    }
+
+    fn hear(&mut self, words: &str) {
+        let said = keyboard::Said { phase: crate::domain::voice::Phase::Idle, words: vec![words.into()] };
+        let _ = self.ui.take_dictation(said, self.now);
+        self.wait(MS);
+    }
+}
+
+#[test]
+fn a_computer_is_paired() {
+    let mut hand = Hand::new();
+    assert!(!hand.ui.is_keyboard_wanted(), "off until its page shows");
+    hand.open_computer();
+    assert!(hand.ui.is_keyboard_wanted() && !hand.ui.is_dictation_wanted());
+    hand.stand(Stage::Off, false);
+    hand.tap(&Act::Keyboard(KeyboardOrder::Pair));
+    assert_eq!(hand.ui.take_keyboard_orders(), [KeyboardOrder::Pair]);
+    hand.stand(Stage::Pairing, false);
+    hand.hold((240, 300));
+    hand.lift();
+    assert!(hand.ui.take_dictation_bids().is_empty(), "nobody is there to type to");
+    hand.stand(Stage::Ready, true);
+    assert!(hand.ui.is_dictation_wanted());
+    hand.pull_down();
+    assert!(hand.ui.is_keyboard_wanted(), "the settings leave it connected");
+    hand.tap(&Act::Leaf(Leaf::Pairing));
+    hand.wait(SECOND);
+    let _ = hand.ui.handle(Event::Wheel(-72), hand.now);
+    let layout = KeyboardOrder::Layout(Layout::UsInternational);
+    hand.tap(&Act::Keyboard(layout.clone()));
+    hand.tap(&Act::Keyboard(KeyboardOrder::Forget));
+    assert_eq!(hand.ui.take_keyboard_orders(), [layout], "forgetting takes a second tap");
+    hand.tap(&Act::Keyboard(KeyboardOrder::Forget));
+    assert_eq!(hand.ui.take_keyboard_orders(), [KeyboardOrder::Forget]);
+}
+
+#[test]
+fn feedback_is_said_and_typed() {
+    let mut hand = Hand::new();
+    hand.open_computer();
+    hand.stand(Stage::Ready, true);
+    hand.tap(&Act::Feedback);
+    assert_eq!(hand.ui.take_keyboard_orders(), [KeyboardOrder::Press(BluetoothKey::Letter('b'))]);
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen]);
+    hand.tap(&Act::Said);
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Send]);
+    hand.hear("The bridge is too high.");
+    hand.hold((240, 560));
+    hand.lift();
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send], "a hold types where the cursor is");
+    hand.hear("And red.");
+    let typed = |words: &str| KeyboardOrder::Type(words.into());
+    assert_eq!(hand.ui.take_keyboard_orders(), [typed("The bridge is too high."), typed(" And red.")]);
+    hand.tap(&Act::Keyboard(KeyboardOrder::Press(BluetoothKey::Enter)));
+    hand.ui.take_keyboard_orders();
+    hand.stand(Stage::Waiting, true);
+    hand.hear("Lost?");
+    assert!(hand.ui.take_keyboard_orders().is_empty(), "what the computer cannot take waits");
+    hand.stand(Stage::Ready, true);
+    hand.tap(&Act::Retype);
+    assert_eq!(hand.ui.take_keyboard_orders(), [typed("Lost?")]);
+}
+
+#[test]
+fn the_button_ends_feedback() {
+    let mut hand = Hand::new();
+    hand.open_computer();
+    hand.stand(Stage::Ready, true);
+    hand.tap(&Act::Feedback);
+    assert_eq!(hand.press(50 * MS), None, "it does not turn the screen off");
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send]);
+    assert_eq!(hand.press(SECOND), None);
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Send], "held it talks");
+    hand.wait(MS);
+    hand.tap(&Act::Feedback);
+    hand.swipe_right();
+    assert_eq!(hand.ui.take_dictation_bids(), [Bid::Listen, Bid::Drop], "leaving the page takes it back");
+    assert!(!hand.ui.is_keyboard_wanted());
 }

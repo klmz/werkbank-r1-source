@@ -81,7 +81,7 @@ impl Ui {
         if shown.is_some_and(|card| !self.is_put_away(card)) {
             return;
         }
-        let is_busy = self.front.finger.is_some() || self.desk.page.voice.is_talking;
+        let is_busy = self.front.finger.is_some() || self.is_front_talking();
         let next = (0..self.house.panel.card_count()).find(|card| !self.is_put_away(*card));
         let next = next.filter(|_| !is_busy).and_then(|card| self.house.panel.card_id(card)).map(String::from);
         let had_card = self.front.card.is_some();

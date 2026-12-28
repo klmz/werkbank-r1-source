@@ -1,14 +1,16 @@
-use super::act::{Act, Choice, Leaf, Slider};
+use super::act::{Act, Choice, Column, Leaf, Slider};
 use super::key_of;
 use super::page::{BUTTON, GAP, MARGIN, Page, Row, Size, Stack, Tone};
 use crate::ai::key::Service;
 use crate::base::time::offset;
 use crate::cell::modem::Status;
+use crate::domain::keyboard::Order;
 use crate::domain::remote::capitalized;
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Settings, Start};
 use crate::gfx::Rect;
 use crate::hw::backlight::{BRIGHTEST, DIMMEST};
+use crate::hw::bluetooth::keys::Layout;
 use crate::hw::sound::volume::LOUDEST;
 use crate::ui::Ui;
 use crate::ui::item::Item;
@@ -158,6 +160,18 @@ impl Ui {
             self.add_final(&mut stack, ("Forget werkbank", "Paired"), Act::Forget(Scan::Desk));
         } else {
             self.add_row(&mut stack, ("Scan the code to pair", ""), Act::Scan(Scan::Desk));
+        }
+        stack.rule(stack.y);
+        stack.heading("Computer");
+        if let Some(standing) = self.computer.standing.filter(|standing| standing.is_paired) {
+            let (word, next) = match standing.layout {
+                Layout::Us => ("US", Layout::UsInternational),
+                Layout::UsInternational => ("US International", Layout::Us),
+            };
+            self.add_row(&mut stack, ("Keyboard layout", word), Act::Keyboard(Order::Layout(next)));
+            self.add_final(&mut stack, ("Forget the computer", "Paired"), Act::Keyboard(Order::Forget));
+        } else {
+            self.add_row(&mut stack, ("Pair a computer", ""), Act::Column(Column::Computer));
         }
         stack.rule(stack.y);
         self.to_page(key_of("pairing", &[]), stack, None)

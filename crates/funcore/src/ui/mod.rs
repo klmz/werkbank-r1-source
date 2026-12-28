@@ -126,6 +126,7 @@ pub struct Ui {
     // The start screen is still to be opened, once the settings and the files are there.
     is_start_due: bool,
     desk: screen::desk::Desk,
+    computer: screen::computer::Computer,
     // The line of a list a click armed: the next click on it takes away what it stands for.
     armed: Option<(List, usize)>,
     notice_count: u32,
@@ -262,6 +263,7 @@ impl Ui {
             remote: screen::remote::Remote::new(),
             is_start_due: true,
             desk: screen::desk::Desk::new(desk_keys, desk_page_keys),
+            computer: screen::computer::Computer::default(),
             armed: None,
             notice_count: 0,
             tally: Tally::default(),
@@ -748,6 +750,7 @@ impl Ui {
         self.pokedex.let_go();
         self.web.let_go();
         self.desk.page.let_go();
+        self.let_go_computer();
         for list in RequestList::ALL {
             self.let_go_request(list);
         }
@@ -767,6 +770,7 @@ impl Ui {
             self.leave_request_list(list);
         }
         self.leave_conversation();
+        self.let_go_computer();
     }
 
     /// Takes how the device is in a network now, if it is; true if the screen changed.

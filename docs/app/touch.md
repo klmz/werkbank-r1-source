@@ -1,6 +1,6 @@
 # Touch
 
-The interface the device opens with: for the finger, the wheel and the button only helping. It shows three things: Home Assistant's dashboard, werkbank's proposals and werkbank's chats, with Home Assistant's cards over any of them. Code: `r1_funcore::ui::touch`; what it shows and asks is that of [Remote](remote.md), [Werkbank](werkbank.md) and [House](house.md).
+The interface the device opens with: for the finger, the wheel and the button only helping. It shows four things: Home Assistant's dashboard, werkbank's proposals, werkbank's chats and the computer it types on, with Home Assistant's cards over any of them. Code: `r1_funcore::ui::touch`; what it shows and asks is that of [Remote](remote.md), [Werkbank](werkbank.md), [Keyboard](keyboard.md) and [House](house.md).
 
 The other interface, which [Interface](interface.md) and the [Style guide](style-guide.md) describe, holds the rest: the robot, calls, Signal, notes, the camera, news. `The old interface`, under `Sound, clock and power`, opens it on a second tap, and `OLD INTERFACE` in its `SETTINGS` leads back (`Ui::is_touch`). While it is hidden Signal neither connects nor wakes the device. The passphrase's window and a ringing alarm look the same in both.
 
@@ -10,7 +10,7 @@ There are no tabs, titles or back buttons: all of the screen is content, and a f
 
 | Finger | Does |
 |---|---|
-| sideways | the next of the three columns, Home, Proposals and Chats |
+| sideways | the next of the four columns, Home, Proposals, Chats and Computer |
 | to the right on an opened page | back; the page under it shows as it goes |
 | to the left on a proposal | the PIN's keys |
 | up and down | scrolls |
@@ -19,7 +19,7 @@ There are no tabs, titles or back buttons: all of the screen is content, and a f
 
 A page follows the finger and goes on where it was moved 150 px or flicked, else back (`TURN_TRAVEL`, `FLICK_TRAVEL`). The way is chosen after 12 px (`SLOP`) and kept until the finger lifts. What cannot be undone takes a second tap within five seconds and says so on its line (`ARMED_NS`).
 
-The wheel scrolls. A press of the button turns the screen off; held, it talks where a chat is open and leads to Chats from anywhere else.
+The wheel scrolls. A press of the button turns the screen off; held, it talks where a chat is open or a computer is paired on its page, and leads to Chats from anywhere else.
 
 ## Home
 

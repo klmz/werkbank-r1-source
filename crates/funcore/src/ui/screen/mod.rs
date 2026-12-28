@@ -6,6 +6,7 @@ pub(super) mod bell;
 pub(super) mod calls;
 pub(super) mod chat;
 pub(super) mod clock;
+pub(super) mod computer;
 pub(super) mod console;
 pub(super) mod cost;
 pub(super) mod debug;
@@ -129,6 +130,8 @@ pub(super) enum Screen {
     Desk,
     DeskPage,
     DeskPin,
+    // The computer the device types on, for the finger.
+    Computer,
     // The settings, for the finger.
     Setup,
     Key,

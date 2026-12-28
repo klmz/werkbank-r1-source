@@ -124,6 +124,7 @@ const SHELL_LAYERS: [&[&str]; 17] = [
         "desk",
         "gallery",
         "house",
+        "keyboard",
         "magic",
         "memos",
         "news",

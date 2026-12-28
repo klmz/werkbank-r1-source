@@ -22,6 +22,7 @@ mod display;
 mod gallery;
 mod house;
 mod input;
+mod keyboard;
 mod magic;
 mod media;
 mod memos;

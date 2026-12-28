@@ -18,6 +18,7 @@ use crate::display::recorder::Recorder;
 use crate::gallery::Gallery;
 use crate::house::House;
 use crate::input::Inputs;
+use crate::keyboard::Keyboard;
 use crate::magic::Magic;
 use crate::memos::Memos;
 use crate::memos::scribe::Scribe;
@@ -49,7 +50,7 @@ use r1_funcore::domain::app::cycle::Cycle;
 use r1_funcore::domain::app::light::Light;
 use r1_funcore::domain::app::{self, Boost};
 use r1_funcore::domain::camera::CallPicture;
-use r1_funcore::domain::{desk, device, house, hue, magic, news, place, router, uses};
+use r1_funcore::domain::{desk, device, house, hue, keyboard, magic, news, place, router, uses};
 use r1_funcore::gfx::panel::to_shape;
 use r1_funcore::gfx::refresh::REFRESH_NS;
 use r1_funcore::hw::power::alarm::Reason;
@@ -162,6 +163,10 @@ impl App {
         let desk = require(&mut epoll, Epoll::add, Source::Desk, desk, Desk::fd);
         let desk_talk = Talk::start(account.clone());
         let desk_talk = require(&mut epoll, Epoll::add, Source::DeskTalk, desk_talk, Talk::fd);
+        let keys_scope = storage.within(&[keyboard::DIRECTORY]);
+        let keyboard = require(&mut epoll, Epoll::add, Source::Keyboard, Keyboard::start(keys_scope), Keyboard::fd);
+        let dictation = crate::keyboard::Talk::start(account.clone());
+        let dictation = require(&mut epoll, Epoll::add, Source::Dictation, dictation, crate::keyboard::Talk::fd);
         let house_alarm = Alarm::new(Reason::HouseCards);
         let house_alarm = require(&mut epoll, Epoll::add_wakeup, Source::HouseAlarm, house_alarm, Alarm::fd);
         let cost_account = account.clone();
@@ -233,6 +238,8 @@ impl App {
                 remote,
                 desk,
                 desk_talk,
+                keyboard,
+                dictation,
                 cost,
                 about,
                 timing,

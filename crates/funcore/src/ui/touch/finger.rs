@@ -4,6 +4,7 @@ use super::setup::level_of;
 use super::shift::{COLUMNS, PAGE, SHADE, Way};
 use super::{Armed, Kind};
 use crate::base::time::NANOS_PER_SECOND;
+use crate::domain::keyboard::{Order, Stage};
 use crate::domain::remote::Knob;
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Settings};
@@ -138,7 +139,7 @@ impl Ui {
             Event::PttDown => {
                 self.front.button_ns = Some(now_ns);
                 if self.does_front_hear() && !self.is_speech_keyless() {
-                    self.desk.page.voice.listen(&mut self.desk.page.bids);
+                    self.begin_front_talk();
                 }
                 None
             }
@@ -158,7 +159,12 @@ impl Ui {
 
     // The button let go: a hold talks where there is a chat and leads to them elsewhere, a press turns the screen off.
     fn end_button(&mut self, is_held: bool, now_ns: u64) -> Option<Action> {
-        let was_talking = self.desk.page.voice.is_talking;
+        // Any press ends what is said without a hold.
+        if self.computer.is_hands_free {
+            self.end_talk(true);
+            return None;
+        }
+        let was_talking = self.is_front_talking();
         self.end_talk(is_held);
         if !is_held {
             return Some(self.fall_asleep(now_ns));
@@ -166,27 +172,43 @@ impl Ui {
         if !was_talking && self.front.sheet.is_none() {
             if self.does_front_hear() {
                 self.scan_from_here(Scan::Key);
-            } else if self.screen != Some(Screen::DeskPage) {
+            } else if !matches!(self.screen, Some(Screen::DeskPage | Screen::Computer)) {
                 self.show_column(Column::Chats);
             }
         }
         None
     }
 
-    // True where a hold talks to the thread that shows, with nothing over it.
+    // True where a hold talks to the thread that shows or to the computer, with nothing over it.
     fn does_front_hear(&self) -> bool {
-        let is_open = self.screen == Some(Screen::DeskPage) && self.front.sheet.is_none();
-        is_open && self.does_desk_hear() && !self.desk.page.voice.is_talking
+        let is_heard = match self.screen {
+            Some(Screen::DeskPage) => self.does_desk_hear(),
+            Some(Screen::Computer) => self.computer_stage() == Stage::Ready,
+            _ => false,
+        };
+        is_heard && self.front.sheet.is_none() && !self.is_front_talking()
+    }
+
+    pub(in crate::ui) const fn is_front_talking(&self) -> bool {
+        self.desk.page.voice.is_talking || self.computer.voice.is_talking
+    }
+
+    fn begin_front_talk(&mut self) {
+        if self.screen == Some(Screen::Computer) {
+            self.computer.voice.listen(&mut self.computer.bids);
+        } else {
+            self.desk.page.voice.listen(&mut self.desk.page.bids);
+        }
     }
 
     fn end_talk(&mut self, is_sent: bool) {
-        if !self.desk.page.voice.is_talking {
-            return;
-        }
+        self.computer.is_hands_free = false;
         if is_sent {
             self.desk.page.voice.send(&mut self.desk.page.bids);
+            self.computer.voice.send(&mut self.computer.bids);
         } else {
             self.desk.page.voice.discard(&mut self.desk.page.bids);
+            self.computer.voice.discard(&mut self.computer.bids);
         }
     }
 
@@ -256,7 +278,7 @@ impl Ui {
                 self.scan_from_here(Scan::Key);
                 return Mode::Spent;
             }
-            self.desk.page.voice.listen(&mut self.desk.page.bids);
+            self.begin_front_talk();
             return Mode::Talking;
         }
         let Some(Act::Tile(sheet, row)) = act else { return Mode::Resting };
@@ -559,7 +581,12 @@ impl Ui {
     fn act_front(&mut self, act: Act, now_ns: u64) -> Option<Action> {
         let is_final = matches!(
             act,
-            Act::Forget(_) | Act::ForgetNetwork | Act::Restart | Act::PowerOff | Act::Setting(Setting::OldInterface)
+            Act::Forget(_)
+                | Act::Keyboard(Order::Forget)
+                | Act::ForgetNetwork
+                | Act::Restart
+                | Act::PowerOff
+                | Act::Setting(Setting::OldInterface)
         );
         let was_armed = self.front.armed.take().is_some_and(|armed| armed.act == act);
         if is_final && !was_armed {
@@ -587,6 +614,12 @@ impl Ui {
             Act::Type => self.toggle_paged_keys(PageId::Desk, now_ns),
             Act::Send => self.send_desk(now_ns),
             Act::Approve => self.ask_desk_pin(),
+            Act::Column(column) => self.show_column(column),
+            Act::Keyboard(order) => self.ask_keyboard(order),
+            Act::Feedback if self.is_speech_keyless() => self.scan_from_here(Scan::Key),
+            Act::Feedback => self.begin_feedback(),
+            Act::Said => self.end_talk(true),
+            Act::Retype => self.type_words(),
             Act::Digit(digit) => self.type_digit(digit, now_ns),
             Act::Erase => {
                 if let Some(id) = self.keys_up() {

@@ -137,6 +137,7 @@ impl Ui {
             Column::Home => self.home_page(&self.remote.panel.main_rooms()),
             Column::Proposals => self.proposals_page(),
             Column::Chats => self.chats_page(),
+            Column::Computer => self.computer_page(0),
         }
     }
 

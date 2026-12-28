@@ -137,6 +137,7 @@ impl App {
         self.steer_house();
         self.steer_remote();
         self.steer_desk();
+        self.steer_keyboard();
         self.steer_router();
         self.steer_radio();
         self.steer_tilt();
@@ -323,6 +324,18 @@ impl App {
         let bids = self.ui.take_desk_bids();
         if !bids.is_empty() {
             self.parts.desk_talk.ask(bids);
+        }
+    }
+
+    fn steer_keyboard(&mut self) {
+        self.parts.keyboard.want(self.ui.is_keyboard_wanted());
+        for order in self.ui.take_keyboard_orders() {
+            self.parts.keyboard.ask(order);
+        }
+        self.parts.dictation.want(self.ui.is_dictation_wanted());
+        let bids = self.ui.take_dictation_bids();
+        if !bids.is_empty() {
+            self.parts.dictation.ask(bids);
         }
     }
 

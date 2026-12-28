@@ -24,6 +24,7 @@ use crate::gallery::Gallery;
 use crate::house::House;
 use crate::input::Inputs;
 use crate::input::tilt::Tilt;
+use crate::keyboard::{self, Keyboard};
 use crate::magic::Magic;
 use crate::memos::Memos;
 use crate::memos::scribe::Scribe;
@@ -87,7 +88,7 @@ sources! {
     Console, Uevent, Battery, Storage, Camera, Tilt, Gallery, Settings, Radio, Magic, Cost, Time, Logs, Suspend, Memos,
     Scribe, Talk, Editor, Aloud, Rundown, #[cfg(feature = "debug-shell")] Shell, About, Frames, Chat, Keys,
     Pokedex, Signal, Drafts, Bell, Cell, Microphone, Web, Setter, Curator, Router, Calls, Update, House, HouseAlarm,
-    Desk, DeskTalk, Remote,
+    Desk, DeskTalk, Remote, Keyboard, Dictation,
 }
 
 fn mark_slot(cmdline: &str) -> bool {
@@ -167,6 +168,8 @@ struct Parts {
     remote: Remote,
     desk: Desk,
     desk_talk: Talk,
+    keyboard: Keyboard,
+    dictation: keyboard::Talk,
     cost: Cost,
     about: About,
     timing: Arc<Timing>,
@@ -201,6 +204,8 @@ impl Parts {
             self.remote.is_off(),
             self.desk.is_off(),
             self.desk_talk.is_off(),
+            self.keyboard.is_off(),
+            self.dictation.is_off(),
             self.editor.is_off(),
             sound::is_off(),
         ])

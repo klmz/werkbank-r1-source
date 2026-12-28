@@ -211,6 +211,7 @@ pub enum Scene {
     // The keys a card's value or the address is typed on.
     HouseKeys,
     Remote,
+    Computer,
     Setup,
     DeskCode(KeyStep),
     Desk,
@@ -299,6 +300,7 @@ impl Scene {
             Scene::House => (HOUSE, ""),
             Scene::HouseKeys => ("KEYBOARD", HOUSE),
             Scene::Remote => (REMOTE, ""),
+            Scene::Computer => ("COMPUTER", ""),
             Scene::Setup => (SETTINGS, ""),
             Scene::DeskCode(step) => (WERKBANK, step.to_word()),
             Scene::Desk => (WERKBANK, ""),
@@ -378,6 +380,7 @@ mod tests {
             (Scene::House, ("HOUSE", "")),
             (Scene::HouseKeys, ("KEYBOARD", "HOUSE")),
             (Scene::Remote, ("REMOTE", "")),
+            (Scene::Computer, ("COMPUTER", "")),
             (Scene::Setup, ("SETTINGS", "")),
             (Scene::HouseCode(KeyStep::Keeping), ("HOUSE", "KEEPING")),
             (Scene::Desk, ("WERKBANK", "")),

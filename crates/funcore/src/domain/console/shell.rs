@@ -5,7 +5,7 @@ use super::wire::Reply;
 use crate::ai::key;
 use crate::base::handoff::Orders;
 use crate::cell::{self, sim};
-use crate::domain::{desk, house, hue, router};
+use crate::domain::{desk, house, hue, keyboard, router};
 use crate::hw::uevent::holds_partition;
 use crate::net::wireguard::config::{Config, Flaw};
 use crate::signal::device;
@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 const DIRECTORY_MARK: char = '/';
 const LINK_MARK: char = '@';
 /// The answer to a verb on a denied path.
-pub const DENIAL: &str = "the shell reaches neither Signal's files, the tunnel's config, the keys to the services, the Hue bridge's key, the tokens of Home Assistant and werkbank, the known networks, the SIM's PIN, the safe's key files nor a restore's before the safe's passphrase is given, nor what is held in memory alone, nor climbs where nothing is yet";
+pub const DENIAL: &str = "the shell reaches neither Signal's files, the tunnel's config, the keys to the services, the Hue bridge's key, the paired computer's keys, the tokens of Home Assistant and werkbank, the known networks, the SIM's PIN, the safe's key files nor a restore's before the safe's passphrase is given, nor what is held in memory alone, nor climbs where nothing is yet";
 /// The answer to a verb the gate keeps while it is shut.
 pub const LOCKED: &str = "the safe's passphrase is not given";
 /// The answer to a passphrase that is not the safe's.
@@ -206,13 +206,14 @@ fn is_denied(path: &str, is_unlocked: bool) -> bool {
     let is_file = |file: &str| is_under(file) || is_under(&new_name(file));
     // A key file holds the safe's key sealed under the passphrase, which whoever reads it may try passphrases on.
     let is_key_file = KEY_FILES.iter().any(|file| is_file(file));
-    // The credentials kept in plain text: the keys to the services, the known networks' passwords with the secret their addresses come from, the SIM's PIN, the Hue bridge's key, and the tokens Home Assistant and werkbank know the device by.
+    // The credentials kept in plain text: the keys to the services, the known networks' passwords with the secret their addresses come from, the SIM's PIN, the Hue bridge's key, the keys of the computer the device types on, and the tokens Home Assistant and werkbank know the device by.
     let is_credential = key::Service::ALL.iter().any(|service| is_file(&format!("{AI}/{}", service.to_file())))
         || is_under(wifi::DIRECTORY)
         || is_file(&format!("{}/{}", cell::DIRECTORY, sim::FILE))
         || is_under(hue::DIRECTORY)
         || is_under(house::DIRECTORY)
-        || is_under(desk::DIRECTORY);
+        || is_under(desk::DIRECTORY)
+        || is_under(keyboard::DIRECTORY);
     let is_private = is_under(device::DIRECTORY) || is_under(router::DIRECTORY) || is_credential;
     let is_gated = is_private || is_key_file || is_under(RESTORE) || is_under(&staging());
     let is_number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
@@ -506,6 +507,7 @@ mod tests {
             "/data/.r1metal/ai/gemini.new",
             "/data/.r1metal/house/access",
             "/data/.r1metal/desk/access",
+            "/data/.r1metal/keyboard/bond",
             "/data/.r1metal/wifi",
             "/data/.r1metal/wifi/networks",
             "/data/.r1metal/wifi/secret",

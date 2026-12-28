@@ -2,25 +2,27 @@ use crate::log;
 use crate::pool::ThreadPool;
 use crate::storage::nvram;
 use crate::sys::devnodes;
-use crate::sys::{self, Epoll, Wake};
+use crate::sys::{self, Epoll, Wake, lock};
 use crate::wifi::iface;
 use r1_funcore::storage::NVRAM;
 use r1_funcore::wifi::wmt::{self, Setup};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 const DETECT: &str = "/dev/wmtdetect";
 const DRIVER: &str = "/dev/stpwmt";
 const POWER: &str = "/dev/wmtWifi";
+const BLUETOOTH: &str = "/dev/stpbt";
 const ROOT: &str = "/";
 const CALIBRATION: &str = "/sys/module/wmt_drv/parameters/restore_calibration";
 const RESTORE: &str = "1";
 const QUESTION: u64 = 0;
-const WRITE_END: u64 = 1;
+const POWER_END: u64 = 1;
 const HARDWARE_INIT: u32 = 0x8004_770A;
 const ASK_CHIP: u32 = 0x8004_7703;
 const NAME_CHIP: u32 = 0x4004_7701;
@@ -32,6 +34,8 @@ const SET_PATCH_COUNT: u32 = 0x4004_A00E;
 const SET_PATCH: u32 = 0x4008_A00F;
 const NAME_BYTES: usize = 256;
 
+// The drivers, which WiFi and Bluetooth share, start once; whoever powers a part of the chip up answers what they ask meanwhile.
+static SETUP: Mutex<Setup> = Mutex::new(Setup::Unconfigured);
 static POWER_POOL: ThreadPool = ThreadPool::new("radio power");
 
 #[repr(C)]
@@ -117,14 +121,18 @@ fn answer(mut driver: &File) {
     }
 }
 
-fn power_on(driver: &File) -> io::Result<()> {
-    let write_end = Arc::new(Wake::new()?);
+// Runs what powers a part of the chip up, and answers the driver meanwhile.
+fn answer_while<T: Send + 'static>(
+    driver: &File,
+    power: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let power_end = Arc::new(Wake::new()?);
     let mut epoll = Epoll::new()?;
     epoll.add(driver.as_raw_fd(), QUESTION)?;
-    epoll.add(write_end.fd(), WRITE_END)?;
-    let worker_end = Arc::clone(&write_end);
-    let write = POWER_POOL.run(move || {
-        let result = fs::write(POWER, wmt::ON);
+    epoll.add(power_end.fd(), POWER_END)?;
+    let worker_end = Arc::clone(&power_end);
+    let powering = POWER_POOL.run(move || {
+        let result = power();
         worker_end.raise();
         result
     })?;
@@ -132,21 +140,22 @@ fn power_on(driver: &File) -> io::Result<()> {
         let ready = match epoll.wait(None) {
             Ok(ready) => ready,
             Err(e) => {
-                // The core is as the write leaves it, which is waited for.
-                drop(write.join());
+                // The chip is as the power's end leaves it, which is waited for.
+                drop(powering.join());
                 return Err(e);
             }
         };
         if ready.contains(&QUESTION) {
             answer(driver);
         }
-        if ready.contains(&WRITE_END) {
-            return write.join().unwrap_or_else(|| Err(io::Error::other("the write for power died")));
+        if ready.contains(&POWER_END) {
+            return powering.join().unwrap_or_else(|| Err(io::Error::other("the thread for power died")));
         }
     }
 }
 
-fn switch_on(setup: &mut Setup) -> io::Result<File> {
+// The driver's node, the drivers started and told of their patches where they were not yet.
+fn prepare(setup: &mut Setup) -> io::Result<File> {
     if setup.is_failed() {
         return Err(io::Error::other(wmt::UNUSABLE));
     }
@@ -167,14 +176,34 @@ fn switch_on(setup: &mut Setup) -> io::Result<File> {
         Ok(driver)
     })();
     *setup = setup.next(result.is_ok());
-    let driver = result?;
-    power_on(&driver)?;
+    result
+}
+
+fn switch_on(setup: &mut Setup) -> io::Result<File> {
+    let driver = prepare(setup)?;
+    answer_while(&driver, || fs::write(POWER, wmt::ON))?;
     Ok(driver)
 }
 
-pub(super) fn power_up(setup: &mut Setup) -> Option<File> {
+/// True before the drivers' first start.
+pub(super) fn is_unconfigured() -> bool {
+    lock(&SETUP).is_unconfigured()
+}
+
+/// The chip's Bluetooth, on until its file is dropped, and the driver's node, which is held as long.
+pub fn open_bluetooth() -> io::Result<(File, File)> {
+    let mut setup = lock(&SETUP);
+    let driver = prepare(&mut setup)?;
+    let chip = answer_while(&driver, || {
+        OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(BLUETOOTH)
+    })?;
+    drop(setup);
+    Ok((chip, driver))
+}
+
+pub(super) fn power_up() -> Option<File> {
     let start = Instant::now();
-    match switch_on(setup) {
+    match switch_on(&mut lock(&SETUP)) {
         Ok(driver) => {
             log!("{}", wmt::to_on_line(start.elapsed().as_millis()));
             Some(driver)

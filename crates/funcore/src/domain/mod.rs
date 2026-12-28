@@ -21,6 +21,7 @@ pub mod gallery;
 pub mod house;
 pub mod hue;
 pub mod keeper;
+pub mod keyboard;
 pub mod magic;
 pub mod memos;
 pub mod news;

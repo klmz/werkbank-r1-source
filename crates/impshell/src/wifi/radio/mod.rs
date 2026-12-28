@@ -2,6 +2,8 @@ mod connect;
 mod driver;
 mod search;
 
+pub use driver::open_bluetooth;
+
 use crate::cell::{self, Cellular};
 use crate::crypto;
 use crate::log;
@@ -23,7 +25,6 @@ use r1_funcore::wifi::netlink::NO_QUALITY_LINE;
 use r1_funcore::wifi::radio::{Report, Request, Rounds, Shut, Step, UNWATCHED, Way};
 use r1_funcore::wifi::search::{hear_known, survey};
 use r1_funcore::wifi::to_tagged_line;
-use r1_funcore::wifi::wmt::Setup;
 use search::Scans;
 use std::fs::File;
 use std::io;
@@ -129,7 +130,6 @@ struct Worker<'a> {
     networks: &'a Networks,
     cellular: &'a Cellular,
     epoll: Epoll,
-    setup: Setup,
     driver: Option<File>,
     rounds: Rounds,
     stay: Option<Stay>,
@@ -146,7 +146,6 @@ impl<'a> Worker<'a> {
             networks,
             cellular,
             epoll,
-            setup: Setup::Unconfigured,
             driver: None,
             rounds: Rounds::default(),
             stay: None,
@@ -222,10 +221,10 @@ impl<'a> Worker<'a> {
     fn power_up(&mut self) {
         // The radio counts as on while it comes up; the random generator starts beside the drivers' first start, for the joins and connections that draw on it.
         self.shared.board.lock().note_powering();
-        if self.setup.is_unconfigured() {
+        if driver::is_unconfigured() {
             crypto::warm_up();
         }
-        self.driver = driver::power_up(&mut self.setup);
+        self.driver = driver::power_up();
         self.rounds.set_powered(self.driver.is_some());
     }
 

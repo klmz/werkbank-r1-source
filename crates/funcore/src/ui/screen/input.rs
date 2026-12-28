@@ -307,6 +307,7 @@ impl Ui {
                 | Screen::HouseKeys
                 | Screen::DeskPage
                 | Screen::DeskPin
+                | Screen::Computer
                 | Screen::Setup,
             ) => {}
             Some(Screen::Signal) => self.pick_signal(),

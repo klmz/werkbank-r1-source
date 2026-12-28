@@ -16,7 +16,7 @@ MediaTek's three drivers are built into the kernel ([Kernel](kernel.md)): WMT (p
 | | `COMBO_IOCTL_GET_SOC_CHIP_ID` | Returns `0x6765` |
 | | `COMBO_IOCTL_SET_CHIP_ID` | Sets the chip ID in the driver |
 | | `COMBO_IOCTL_MODULE_CLEANUP` | Removes the card driver that detection registered; without it the start fails with "already registered" |
-| | `COMBO_IOCTL_DO_MODULE_INIT` | Starts WMT, the adaptor and gen4m, once per boot; the missing Bluetooth and GPS drivers are not a failure (module patch `0014`). Success shows as `/dev/stpwmt` and `/dev/wmtWifi` appearing |
+| | `COMBO_IOCTL_DO_MODULE_INIT` | Starts WMT, the adaptor and gen4m, once per boot; Bluetooth's driver starts with them (module patch `0057`, [Keyboard](../app/keyboard.md#the-way-to-the-computer)), and the missing GPS driver is not a failure (module patch `0014`). Success shows as `/dev/stpwmt` and `/dev/wmtWifi` appearing |
 | `/dev/stpwmt` | `WMT_IOCTL_SET_STP_MODE` `0x23` | Sets the link to BTIF; without it the driver gives up with "no hif info" |
 | | `WMT_IOCTL_SET_ROM_PATCH_INFO`, three times | Names the processor's, Bluetooth's and WiFi's firmware file and where each goes in the 4 MiB shared with the chip |
 | | `WMT_IOCTL_SET_PATCH_NUM`, `WMT_IOCTL_SET_PATCH_INFO` | The one classic patch and its address in the chip |

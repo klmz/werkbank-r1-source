@@ -1,4 +1,5 @@
 use crate::domain::desk::Place;
+use crate::domain::keyboard::Order;
 use crate::domain::remote::Row;
 use crate::domain::scene::Scan;
 use crate::domain::settings::{Setting, Start};
@@ -11,10 +12,13 @@ pub(in crate::ui) enum Column {
     Home,
     Proposals,
     Chats,
+    // The computer the device types on.
+    Computer,
 }
 
 impl Column {
-    const ALL: [Column; 3] = [Column::Home, Column::Proposals, Column::Chats];
+    const ALL: [Column; 4] = [Column::Home, Column::Proposals, Column::Chats, Column::Computer];
+    pub(super) const COUNT: i32 = Column::ALL.len() as i32;
 
     pub(super) const fn place(self) -> i32 {
         self as i32
@@ -73,6 +77,12 @@ pub(super) enum Act {
     Type,
     Send,
     Approve,
+    Column(Column),
+    Keyboard(Order),
+    Feedback,
+    // Ends what is said without a hold.
+    Said,
+    Retype,
     Digit(char),
     Erase,
     Done,

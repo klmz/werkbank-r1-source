@@ -13,12 +13,14 @@ const SET_LOW_ENERGY: u16 = 0x000D;
 const SET_LOCAL_NAME: u16 = 0x000F;
 const LOAD_KEYS: u16 = 0x0013;
 const SET_IO_CAPABILITY: u16 = 0x0018;
+const DISCONNECT: u16 = 0x0014;
 const CONFIRM_REPLY: u16 = 0x001C;
 const REFUSE_REPLY: u16 = 0x001D;
 const SET_CLASSIC: u16 = 0x002A;
 const SET_SECURE_CONNECTIONS: u16 = 0x002D;
 const LOAD_IDENTITIES: u16 = 0x0030;
 const ADD_ADVERTISING: u16 = 0x003E;
+const REMOVE_ADVERTISING: u16 = 0x003F;
 const SET_APPEARANCE: u16 = 0x0043;
 const COMPLETE: u16 = 0x0001;
 const STATUS: u16 = 0x0002;
@@ -33,7 +35,8 @@ const NEW_IDENTITY: u16 = 0x0018;
 const NO_INPUT_NO_OUTPUT: u8 = 3;
 const NAME_BYTES: usize = 249;
 const SHORT_NAME_BYTES: usize = 11;
-const KEYBOARD: u16 = 0x03C1;
+/// What the device is to a computer that looks for one.
+pub const KEYBOARD: u16 = 0x03C1;
 const INSTANCE: u8 = 1;
 // Flags of an advertisement: connectable, in the open for a pairing or its flags kept, the appearance, the name.
 const CONNECTABLE: u32 = 1;
@@ -60,6 +63,11 @@ impl Command {
         Command { number, content: content.into() }
     }
 
+    /// True where the keyboard is none without it.
+    pub const fn is_needed(&self) -> bool {
+        matches!(self.number, SET_LOW_ENERGY | SET_POWERED | ADD_ADVERTISING)
+    }
+
     /// The command's bytes for the controller of that index.
     pub fn to_bytes(&self, index: u16) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(HEADER_BYTES + self.content.len());
@@ -81,6 +89,11 @@ pub struct Bond {
 impl Bond {
     pub fn is_none(&self) -> bool {
         self.keys.is_empty()
+    }
+
+    /// True for the address the kernel knows the paired computer by.
+    pub fn is_with(&self, address: &[u8]) -> bool {
+        self.keys.first().is_some_and(|key| key[..ADDRESS_BYTES] == *address)
     }
 
     /// The bond as its file's lines.
@@ -158,6 +171,16 @@ pub fn confirm(address: &[u8], is_allowed: bool) -> Command {
     Command::new(if is_allowed { CONFIRM_REPLY } else { REFUSE_REPLY }, address)
 }
 
+/// The command that ends the connection with a computer.
+pub fn disconnect(address: &[u8]) -> Command {
+    Command::new(DISCONNECT, address)
+}
+
+/// The commands that end every connection and take the controller's power; it shows to nobody first, so that no computer comes back meanwhile.
+pub fn power_off() -> [Command; 2] {
+    [Command::new(REMOVE_ADVERTISING, [INSTANCE]), Command::new(SET_POWERED, [0])]
+}
+
 /// What the kernel tells.
 #[derive(PartialEq, Eq, Debug)]
 pub enum Event {
@@ -165,13 +188,16 @@ pub enum Event {
     Added(u16),
     // A command's end, by its number, with its status: 0 for done.
     Ended(u16, u8),
-    Connected,
+    // By the computer's address.
+    Connected(Vec<u8>),
     Disconnected,
     // A computer asks to pair, by its address.
     Confirm(Vec<u8>),
     PairingFailed(u8),
     // A pairing gave a key to keep in the bond.
     Kept,
+    // A pairing gave one that is good for this connection alone.
+    Unbonded,
     Other,
 }
 
@@ -183,7 +209,7 @@ pub fn read(message: &[u8], bond: &mut Bond) -> Option<Event> {
     Some(match number {
         INDEX_ADDED => Event::Added(index),
         COMPLETE | STATUS => Event::Ended(word(HEADER_BYTES)?, *content.get(2)?),
-        CONNECTED => Event::Connected,
+        CONNECTED => Event::Connected(content.get(..ADDRESS_BYTES)?.to_vec()),
         DISCONNECTED => Event::Disconnected,
         CONFIRM => Event::Confirm(content.get(..ADDRESS_BYTES)?.to_vec()),
         PAIRING_FAILED => Event::PairingFailed(*content.get(ADDRESS_BYTES)?),
@@ -192,6 +218,7 @@ pub fn read(message: &[u8], bond: &mut Bond) -> Option<Event> {
             bond.add_key(content.get(1..=KEY_BYTES)?);
             Event::Kept
         }
+        NEW_KEY => Event::Unbonded,
         NEW_IDENTITY if *content.first()? != 0 => {
             bond.identity = Some(content.get(ADDRESS_BYTES..ADDRESS_BYTES + IDENTITY_BYTES)?.to_vec());
             Event::Kept
@@ -241,6 +268,7 @@ mod tests {
             read(CONFIRM, &[1, 2, 3, 4, 5, 6, 1, 1, 0, 0, 0, 0]),
             Some(Event::Confirm([1, 2, 3, 4, 5, 6, 1].into()))
         );
+        assert_eq!(read(CONNECTED, &[9; 13]), Some(Event::Connected([9; ADDRESS_BYTES].into())));
         assert_eq!(read(STATUS, &[5]), None, "cut short");
         assert_eq!(read(0x0006, &[0, 0, 0, 0]), Some(Event::Other));
     }
@@ -249,12 +277,13 @@ mod tests {
     fn bond_kept_and_read() {
         let mut bond = Bond::default();
         let stored = |entry: &[u8]| [&[1], entry].concat();
-        assert_eq!(read(&message(NEW_KEY, &[&[0], &key(1, 0)[..]].concat()), &mut bond), Some(Event::Other));
+        assert_eq!(read(&message(NEW_KEY, &[&[0], &key(1, 0)[..]].concat()), &mut bond), Some(Event::Unbonded));
         assert!(bond.is_none(), "a key of this connection alone is not kept");
         for (address, kind) in [(1, 0), (1, 2), (1, 2)] {
             assert_eq!(read(&message(NEW_KEY, &stored(&key(address, kind))), &mut bond), Some(Event::Kept));
         }
         assert_eq!(bond.keys.len(), 2, "one of each kind");
+        assert!(bond.is_with(&[1; ADDRESS_BYTES]) && !bond.is_with(&[2; ADDRESS_BYTES]));
         let identity = [7; IDENTITY_BYTES];
         let told = [&[1][..], &[9; 6], &identity].concat();
         assert_eq!(read(&message(NEW_IDENTITY, &told), &mut bond), Some(Event::Kept));
