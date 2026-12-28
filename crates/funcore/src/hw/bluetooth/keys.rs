@@ -3,13 +3,13 @@
 use alloc::vec::Vec;
 
 /// The bytes of a report: the modifiers, one that is reserved, and up to six keys that are down.
-pub(crate) const REPORT_BYTES: usize = 8;
+pub(super) const REPORT_BYTES: usize = 8;
 /// Which keys are down.
 pub type Report = [u8; REPORT_BYTES];
 /// No key down.
 pub(crate) const RELEASED: Report = [0; REPORT_BYTES];
 /// What the reports hold, as a computer reads it (Device Class Definition for HID 1.11, appendix B.1), under report 1.
-pub(crate) const REPORT_MAP: [u8; 65] = [
+pub(super) const REPORT_MAP: [u8; 65] = [
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01, // A keyboard, report 1.
     0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, // Modifiers.
     0x95, 0x01, 0x75, 0x08, 0x81, 0x01, // Reserved.

@@ -8,8 +8,8 @@ pub(crate) const HID_SERVICE: u16 = 0x1812;
 /// The security level at which the kernel has encrypted a connection (`BT_SECURITY_MEDIUM`).
 const ENCRYPTED: u8 = 2;
 const LEAST_MTU: usize = 23;
-/// The most bytes a message to or from a computer has.
-pub(crate) const MOST_MTU: usize = 247;
+// The most bytes a message to or from a computer has.
+const MOST_MTU: usize = 247;
 
 const ERROR: u8 = 0x01;
 const MTU_REQUEST: u8 = 0x02;

@@ -14,5 +14,5 @@ pub const DIRECTORY: &str = ".r1metal/keyboard";
 pub const BOND_FILE: &str = "bond";
 /// The layout the computer reads the keys by.
 pub const LAYOUT_FILE: &str = "layout";
-/// The name a computer finds the device by.
-pub(crate) const NAME: &str = "Rabbit R1";
+// The name a computer finds the device by.
+const NAME: &str = "Rabbit R1";
