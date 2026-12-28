@@ -48,12 +48,17 @@ The pairing's keys lie in `.r1metal/keyboard/bond`, the layout in `.r1metal/keyb
 4. The computer connects over Bluetooth Low Energy and reads the services: a keyboard, its battery and its name (`hw::bluetooth::att`). Each stroke is a report of the keys that are down (`hw::bluetooth::keys`).
    A computer with a changing address, as a Mac has, tells its identity first and its key after that; only the key ends the pairing.
 
+   The next report goes once the chip says that it sent the last one, a computer that connected takes the first one after asking nothing for 0.7 s (`SETTLE_NS`), and the log tells how long a text took (`typed by 210 reports in 3681 ms`).
+5. Where the connection breaks in the middle of a text, the rest is typed over the next one, the report first that the chip did not send, for up to 10 s (`RESUME_NS`). The computer may be back before the chip gives the old connection up, so its end counts only by the chip's number for the newest one (`Session::follow_connection`).
+
 `Session` decides all of it without a clock or a file of its own: the thread tells it what came in and does the `Step` it answers. On the way off it stops showing itself first, so that the computer does not come back in the meantime.
 
 ## Proof
 
 A simulation ran the real thread against BlueZ's emulated controllers: a second Linux with BlueZ found the device, paired, received the typed text with every character right, came back by itself after the keyboard was off and on, and was forgotten. It ran on the R1's kernel version too, with a chip that refuses commands of its start. The second Linux hid its address as a Mac does, and the chip never brought what a computer can do.
 
-On the R1 (28 December 2026, build 36) the chip refuses command 0x0c77, the kernel gets to know it all the same, and a Mac finds the R1 and connects. Its first message then got no answer, and it left after 30 s. The simulation does the same where the chip stays silent about what the computer can do. Whether macOS pairs since that is not asked is not proven yet.
+On the R1 (28 December 2026, build 36) the chip refuses command 0x0c77, the kernel gets to know it all the same, and a Mac finds the R1 and connects. Its first message then got no answer, and it left after 30 s. The simulation does the same where the chip stays silent about what the computer can do. Since that is not asked (build 38), macOS pairs and takes short texts.
+
+Four texts of 177 to 393 characters broke the connection there: after 90 to 192 reports, one every 8 ms and two in each of the 15 ms the Mac listens by, the Mac hung up as a report's encryption did not check out (`MIC failure`). It was back within 2 s, and the device took the old connection's end, 2 s late, for the new one's and hung up in turn. What breaks the encryption is not known; that one report at a time keeps it whole is not proven. The simulation breaks the connection the same way every 80 reports, and 198 characters arrive as they were.
 
 From a connection until the computer takes keys, the log tells of up to 200 packets (`from the chip: 7 bytes, channel 4, message 0x02`): their kind and length, never what is in them. Channel 4 is the keyboard's, channel 6 the pairing's.

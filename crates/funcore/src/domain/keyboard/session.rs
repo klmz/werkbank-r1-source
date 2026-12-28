@@ -23,6 +23,12 @@ const FULL_NS: u64 = 10 * MS;
 const LOOK_NS: u64 = 250 * MS;
 // The kernel's own packets on the virtual controller's node.
 const VENDOR: u8 = 0xFF;
+// How long the chip may keep a report before the next one goes all the same.
+const STALL_NS: u64 = 5 * NANOS_PER_SECOND;
+// How long a computer that connected must have asked nothing before it takes keys: until then it drops them.
+const SETTLE_NS: u64 = 700 * MS;
+// How long the rest of a text waits for a computer whose connection broke in the middle of it.
+const RESUME_NS: u64 = 10 * NANOS_PER_SECOND;
 // A pairing with all that the computer reads first takes some hundred packets.
 const TRACES: u32 = 200;
 
@@ -106,6 +112,9 @@ pub struct Session {
     answered: Option<u16>,
     // How many more packets of a connection the log tells of.
     traces: u32,
+    // The chip's number for the newest connection, while it lasts, and how many packets the chip still has to send there.
+    connection: Option<u16>,
+    unsent: u32,
     commands: VecDeque<Command>,
     // The command under way, until when it is waited for.
     asked: Option<(Command, u64)>,
@@ -115,10 +124,18 @@ pub struct Session {
     computer: Option<Computer>,
     // The connection's attributes and security, once its port is there.
     table: Option<(Table, u8)>,
+    // Since when that takes keys or was last asked something, and whether the computer is done asking.
+    asked_ns: Option<u64>,
+    is_settled: bool,
     strokes: VecDeque<(keys::Report, u64)>,
     // The last one handed over, until the next is due.
     last: Option<(keys::Report, u64)>,
     due_ns: u64,
+    sent_ns: u64,
+    // Until when what is left to type waits for the computer.
+    resume_until_ns: Option<u64>,
+    // Where a text is being typed: since when, and by how many reports so far.
+    typing: Option<(u64, u32)>,
 }
 
 const fn to_layout_text(layout: Layout) -> &'static str {
@@ -147,15 +164,22 @@ impl Session {
             told: None,
             answered: None,
             traces: 0,
+            connection: None,
+            unsent: 0,
             commands: VecDeque::new(),
             asked: None,
             shown: None,
             pairing_until: None,
             computer: None,
             table: None,
+            asked_ns: None,
+            is_settled: false,
             strokes: VecDeque::new(),
             last: None,
             due_ns: 0,
+            sent_ns: 0,
+            resume_until_ns: None,
+            typing: None,
         }
     }
 
@@ -217,6 +241,7 @@ impl Session {
             Order::Type(text) => {
                 let reports = keys::type_text(&text, self.layout);
                 self.log(format!("types {} characters", text.chars().count()));
+                self.typing = self.typing.or(Some((now_ns, 0)));
                 self.strokes.extend(reports.into_iter().map(|report| (report, STROKE_NS)));
             }
         }
@@ -228,6 +253,18 @@ impl Session {
     }
 
     fn is_ready(&self) -> bool {
+        self.is_settled && self.is_open()
+    }
+
+    // Lets a computer that takes keys settle first.
+    fn settle(&mut self, now_ns: u64) {
+        if self.is_settled || !self.is_open() {
+            return;
+        }
+        self.is_settled = now_ns >= *self.asked_ns.get_or_insert(now_ns) + SETTLE_NS;
+    }
+
+    fn is_open(&self) -> bool {
         let is_known = self.computer.as_ref().is_some_and(|computer| computer.is_known);
         is_known && self.table.as_ref().is_some_and(|(table, level)| table.takes_reports(*level))
     }
@@ -279,7 +316,9 @@ impl Session {
         self.steps.push_back(Step::Close);
         (self.packets, self.shown, self.asked) = (Packets::default(), None, None);
         (self.told, self.answered, self.traces) = (None, None, 0);
+        (self.connection, self.unsent) = (None, 0);
         self.commands.clear();
+        self.drop_strokes();
         self.phase = phase;
     }
 
@@ -302,11 +341,16 @@ impl Session {
             Port::Host if bytes.first() != Some(&VENDOR) => {
                 self.told = hci::command(bytes).or(self.told);
                 self.trace("to", bytes);
+                // A report was counted as it was handed over.
+                self.unsent += u32::from(
+                    hci::data(bytes).is_some_and(|(to, is_report)| !is_report && self.connection == Some(to)),
+                );
                 self.steps.push_back(Step::Write(Port::Chip, bytes.into()));
             }
             Port::Host => {}
             Port::Manager => self.hear_manager(bytes, now_ns),
             Port::Computer => {
+                self.asked_ns = self.asked_ns.map(|_| now_ns);
                 let answer = self.table.as_mut().and_then(|(table, level)| table.answer(bytes, *level));
                 self.steps.extend(answer.map(|answer| Step::Write(Port::Computer, answer)));
             }
@@ -321,9 +365,7 @@ impl Session {
             }
             return;
         }
-        if hci::is_connection(&packet) {
-            self.traces = TRACES;
-        }
+        self.follow_connection(&packet);
         self.trace("from", &packet);
         let answer = hci::answer(&packet);
         self.answered = answer.map(|(command, _)| command).or(self.answered);
@@ -340,6 +382,34 @@ impl Session {
             }
         };
         self.steps.push_back(Step::Write(Port::Host, packet));
+    }
+
+    // What the chip did not get rid of goes first over the next connection.
+    fn take_back(&mut self) {
+        if self.unsent > 0
+            && let Some(stroke) = self.last.take()
+        {
+            self.strokes.push_front(stroke);
+        }
+        self.unsent = 0;
+    }
+
+    // Takes from the chip's events which connection is the newest, and how far the chip is with what goes there.
+    fn follow_connection(&mut self, packet: &[u8]) {
+        if let Some(connection) = hci::connection(packet) {
+            // The port of the connection before leads nowhere anymore.
+            self.lose_computer();
+            (self.traces, self.connection, self.unsent) = (TRACES, Some(connection), 0);
+        }
+        if let Some(interval_us) = hci::interval_us(packet) {
+            self.log(format!("the computer listens every {interval_us} us"));
+        }
+        if hci::ended(packet).is_some_and(|ended| self.connection == Some(ended)) {
+            self.connection = None;
+        }
+        if let Some(connection) = self.connection {
+            self.unsent = self.unsent.saturating_sub(hci::sent(packet, connection));
+        }
     }
 
     fn hear_manager(&mut self, message: &[u8], now_ns: u64) {
@@ -359,6 +429,8 @@ impl Session {
                 }
                 self.computer = Some(Computer { address, is_known });
             }
+            // A computer comes back before the chip knows that its last connection is dead.
+            Event::Disconnected if self.connection.is_some() => self.log("an older connection is gone".into()),
             Event::Disconnected => {
                 self.log("the computer is gone".into());
                 self.lose_computer();
@@ -402,6 +474,7 @@ impl Session {
     /// Takes the connection of a computer, whose port is there from now on.
     pub fn greet(&mut self) {
         self.table = Some((Table::new(NAME, KEYBOARD), 0));
+        (self.asked_ns, self.is_settled) = (None, false);
     }
 
     /// Takes the security of the computer's connection, as the kernel tells it.
@@ -416,14 +489,16 @@ impl Session {
         if self.table.take().is_some() {
             self.steps.push_back(Step::HangUp);
         }
+        self.take_back();
         (self.computer, self.last) = (None, None);
-        self.strokes.clear();
+        (self.asked_ns, self.is_settled) = (None, false);
     }
 
     /// Takes back the keys last handed over, as the connection has no room for them yet.
     pub fn put_back(&mut self, now_ns: u64) {
         if let Some(stroke) = self.last.take() {
             self.strokes.push_front(stroke);
+            self.unsent = self.unsent.saturating_sub(1);
             self.due_ns = now_ns + FULL_NS;
         }
     }
@@ -433,6 +508,20 @@ impl Session {
         if self.shown != Some(is_pairing) {
             self.shown = Some(is_pairing);
             self.commands.extend(mgmt::show(is_pairing, HID_SERVICE));
+        }
+    }
+
+    fn drop_strokes(&mut self) {
+        self.strokes.clear();
+        (self.typing, self.resume_until_ns) = (None, None);
+    }
+
+    fn await_computer(&mut self, now_ns: u64) {
+        if self.strokes.is_empty() || self.is_ready() {
+            self.resume_until_ns = None;
+        } else if now_ns >= *self.resume_until_ns.get_or_insert(now_ns + RESUME_NS) {
+            self.log(format!("{} reports are given up, as the computer stays away", self.strokes.len()));
+            self.drop_strokes();
         }
     }
 
@@ -461,7 +550,7 @@ impl Session {
             Phase::Running(index) if !self.is_due() => {
                 self.commands = mgmt::power_off().into();
                 (self.asked, self.phase) = (None, Phase::Ending(index, now_ns + ANSWER_NS));
-                self.strokes.clear();
+                self.drop_strokes();
             }
             Phase::Running(_) if self.commands.is_empty() && self.asked.is_none() => self.show(),
             Phase::Ending(_, until_ns) if now_ns >= until_ns => self.close(Phase::Off),
@@ -473,6 +562,8 @@ impl Session {
                 self.fail("the kernel is silent");
             }
         }
+        self.settle(now_ns);
+        self.await_computer(now_ns);
         self.send_command(now_ns);
         self.send_stroke(now_ns);
     }
@@ -488,13 +579,30 @@ impl Session {
     }
 
     fn send_stroke(&mut self, now_ns: u64) {
-        if now_ns < self.due_ns || !self.is_ready() {
+        if now_ns < self.stroke_ns() || !self.is_ready() {
             return;
         }
+        self.end_typing(now_ns);
         self.last = self.strokes.pop_front();
         if let (Some((report, length_ns)), Some((table, _))) = (self.last, &self.table) {
             self.steps.push_back(Step::Write(Port::Computer, table.notification(&report)));
-            self.due_ns = now_ns + length_ns;
+            // Without the connection's number nothing tells when the report is gone.
+            self.unsent = u32::from(self.connection.is_some());
+            (self.due_ns, self.sent_ns) = (now_ns + length_ns, now_ns);
+            self.typing = self.typing.map(|(start_ns, count)| (start_ns, count + 1));
+        }
+    }
+
+    // When the next report may go: one at a time, as the R1's chip breaks a connection's encryption where many wait in it.
+    const fn stroke_ns(&self) -> u64 {
+        if self.unsent > 0 { self.sent_ns + STALL_NS } else { self.due_ns }
+    }
+
+    fn end_typing(&mut self, now_ns: u64) {
+        if self.strokes.is_empty()
+            && let Some((start_ns, count)) = self.typing.take()
+        {
+            self.log(format!("typed by {count} reports in {} ms", (now_ns - start_ns) / MS));
         }
     }
 
@@ -504,10 +612,11 @@ impl Session {
             Phase::Naming(until_ns) | Phase::Adding(until_ns) | Phase::Ending(_, until_ns) => Some(until_ns),
             _ => None,
         };
-        let stroke = (!self.strokes.is_empty()).then_some(self.due_ns);
+        let has_stroke = self.is_ready() && (!self.strokes.is_empty() || self.typing.is_some());
+        let stroke = has_stroke.then_some(self.stroke_ns());
         let look = (self.table.is_some() && !self.is_ready()).then_some(now_ns + LOOK_NS);
         let asked = self.asked.as_ref().map(|asked| asked.1);
-        let due = [phase, stroke, look, asked, self.pairing_until].into_iter().flatten().min();
+        let due = [phase, stroke, look, asked, self.pairing_until, self.resume_until_ns].into_iter().flatten().min();
         due.map(|until_ns| wait_until(until_ns, now_ns))
     }
 
@@ -536,6 +645,9 @@ mod tests {
         session: Session,
         now: u64,
         done: Vec<Step>,
+        connection: u8,
+        // The chip sends nothing anymore.
+        is_stuck: bool,
     }
 
     fn event(number: u16, content: &[u8]) -> Vec<u8> {
@@ -548,7 +660,7 @@ mod tests {
 
     impl Bench {
         fn new(bond: &str) -> Bench {
-            Bench { session: Session::new(bond, ""), now: SECOND, done: Vec::new() }
+            Bench { session: Session::new(bond, ""), now: SECOND, done: Vec::new(), connection: 0, is_stuck: false }
         }
 
         fn wish(&mut self, is_wanted: bool, orders: &[Order]) {
@@ -568,6 +680,13 @@ mod tests {
                     }
                     Step::Write(Port::Host, bytes) if bytes[0] == 0xFF => self.manage(4, &[]),
                     Step::Write(Port::Manager, bytes) => self.manage(1, &[bytes[0], bytes[1], 0]),
+                    Step::Write(Port::Computer, bytes) if bytes[0] == 0x1B => {
+                        let packet = [&[2, self.connection, 0, 15, 0, 11, 0, 4, 0], &bytes[..]].concat();
+                        self.session.hear(Port::Host, &packet, self.now);
+                        if !self.is_stuck {
+                            self.session.hear(Port::Chip, &[4, 0x13, 5, 1, self.connection, 0, 1, 0], self.now);
+                        }
+                    }
                     _ => {}
                 }
                 self.done.push(step);
@@ -583,8 +702,21 @@ mod tests {
         }
 
         fn connect(&mut self) {
+            (self.connection, self.is_stuck) = (self.connection + 1, false);
+            let mut packet = [0; 22];
+            packet[..8].copy_from_slice(&[4, 0x3E, 19, 1, 0, self.connection, 0, 1]);
+            self.session.hear(Port::Chip, &packet, self.now);
             self.manage(0x000B, &[&MAC[..], &[0; 6]].concat());
             self.session.greet();
+        }
+
+        // Has the computer encrypt the connection and settle.
+        fn encrypt(&mut self) {
+            self.session.set_level(2);
+            self.run();
+            assert_ne!(self.stage(), Stage::Ready, "it may still drop what is typed");
+            self.now += SETTLE_NS;
+            self.run();
         }
 
         // The commands of that number sent since last asked.
@@ -627,7 +759,7 @@ mod tests {
         let is_whole = |text: &String| text.starts_with(&paired_text()) && text.contains("\nidentity ");
         let is_kept = |step: &Step| matches!(step, Step::Keep(BOND_FILE, Some(text)) if is_whole(text));
         assert!(bench.done.iter().any(is_kept));
-        bench.session.set_level(2);
+        bench.encrypt();
         assert_eq!((bench.stage(), bench.session.standing().is_paired), (Stage::Ready, true));
         bench.done.clear();
         bench.wish(true, &[Order::Press(Key::Letter('b')), Order::Type("hi".into())]);
@@ -636,7 +768,7 @@ mod tests {
             bench.now += limit.as_nanos() as u64;
             typed.push(limit.as_millis());
         }
-        assert_eq!(typed, [60, 8, 8, 8], "the last one needs no wait after it");
+        assert_eq!(typed, [60, 8, 8, 8, 8]);
         let reports = bench.done.iter().filter(|step| matches!(step, Step::Write(Port::Computer, _))).count();
         assert_eq!(reports, 5);
         bench.wish(false, &[]);
@@ -647,6 +779,51 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_connection_loses_no_key() {
+        let mut bench = Bench::new(&paired_text());
+        bench.wish(true, &[]);
+        bench.run();
+        bench.connect();
+        bench.encrypt();
+        let reports = |bench: &mut Bench| {
+            let done = core::mem::take(&mut bench.done);
+            done.iter().filter(|step| matches!(step, Step::Write(Port::Computer, _))).count()
+        };
+        bench.is_stuck = true;
+        bench.wish(true, &[Order::Type("abcd".into())]);
+        bench.run();
+        bench.now += SECOND;
+        bench.run();
+        assert_eq!(reports(&mut bench), 1, "one waits in the chip at a time");
+        bench.connect();
+        assert!(bench.done.is_empty());
+        bench.run();
+        assert_eq!(reports(&mut bench), 0, "nothing goes to the old port");
+        bench.encrypt();
+        bench.session.hear(Port::Chip, &[4, 0x05, 4, 0, 1, 0, 0x08], bench.now);
+        bench.manage(0x000C, &[]);
+        assert_eq!(bench.stage(), Stage::Ready, "the end of the connection before is not this one's");
+        for _ in 0..5 {
+            bench.run();
+            bench.now += STROKE_NS;
+        }
+        assert_eq!(reports(&mut bench), 5, "the lost one again, and the rest");
+        bench.is_stuck = true;
+        bench.wish(true, &[Order::Type("abcd".into())]);
+        bench.run();
+        bench.session.hear(Port::Chip, &[4, 0x05, 4, 0, 2, 0, 0x08], bench.now);
+        bench.manage(0x000C, &[]);
+        assert_eq!((bench.run(), bench.stage()), (Some(Duration::from_secs(10)), Stage::Waiting));
+        bench.now += 10 * SECOND;
+        bench.run();
+        reports(&mut bench);
+        bench.connect();
+        bench.encrypt();
+        bench.run();
+        assert_eq!(reports(&mut bench), 0, "nothing is typed late");
+    }
+
+    #[test]
     fn strangers_reach_no_key() {
         let mut bench = Bench::new(&paired_text());
         bench.wish(true, &[]);
@@ -654,14 +831,14 @@ mod tests {
         bench.done.clear();
         bench.manage(0x000B, &[7; 13]);
         bench.session.greet();
-        bench.session.set_level(2);
+        bench.encrypt();
         bench.run();
         assert_eq!((bench.sent(0x14), bench.stage()), (1, Stage::Greeting), "sent away");
         bench.wish(true, &[Order::Type("secret".into())]);
         bench.run();
         bench.manage(0x000C, &[]);
         bench.connect();
-        bench.session.set_level(2);
+        bench.encrypt();
         assert_eq!(bench.stage(), Stage::Ready, "the paired one is welcome");
         bench.run();
         assert!(!bench.done.iter().any(|step| matches!(step, Step::Write(Port::Computer, _))), "nothing typed late");
@@ -729,11 +906,10 @@ mod tests {
             done.iter().filter(|step| matches!(step, Step::Log(line) if line.contains("channel 4"))).count()
         };
         assert_eq!(logs(&mut bench), 0, "no computer yet");
-        bench.session.hear(Port::Chip, &[4, 0x3E, 2, 1, 0], bench.now);
         bench.connect();
         assert_eq!(logs(&mut bench), 1);
         bench.session.hear(Port::Manager, &key_told(true), bench.now);
-        bench.session.set_level(2);
+        bench.encrypt();
         assert_eq!(logs(&mut bench), 0, "no keys");
     }
 
@@ -745,10 +921,10 @@ mod tests {
         assert!(bench.done.contains(&Step::Keep(LAYOUT_FILE, Some("us-international".into()))));
         assert_eq!(Session::new("", "us-international\n").layout, Layout::UsInternational);
         bench.connect();
-        bench.session.set_level(2);
+        bench.encrypt();
         bench.wish(true, &[Order::Press(Key::Enter)]);
-        let first = bench.session.next_step(bench.now);
-        let first = if matches!(first, Step::Log(_)) { bench.session.next_step(bench.now) } else { first };
+        let mut steps = core::iter::repeat_with(|| bench.session.next_step(bench.now));
+        let first = steps.find(|step| matches!(step, Step::Write(Port::Computer, _))).unwrap();
         bench.session.put_back(bench.now);
         assert_eq!(bench.run(), Some(Duration::from_millis(10)));
         bench.now += 10 * MS;

@@ -13,6 +13,8 @@ const COMMAND_STATUS: u8 = 0x0F;
 const DISCONNECTED: u8 = 0x05;
 const PACKETS_SENT: u8 = 0x13;
 const LOW_ENERGY: u8 = 0x3E;
+const ATTRIBUTES: u8 = 4;
+const NOTIFICATION: u8 = 0x1B;
 // MediaTek's command that gives the chip its address.
 const SET_ADDRESS: u16 = 0xFC1A;
 // The command that asks the chip what it can do over Low Energy, where its answer holds the first byte of that, and the bit there for asking a computer the same.
@@ -108,9 +110,52 @@ pub(crate) fn keep_from_asking(packet: &mut [u8]) {
     }
 }
 
-/// True for the chip's word that a computer connected.
-pub(crate) const fn is_connection(packet: &[u8]) -> bool {
-    matches!(packet, [EVENT, LOW_ENERGY, _, 0x01 | 0x0A, 0, ..])
+const fn handle(low: u8, high: u8) -> u16 {
+    u16::from_le_bytes([low, high & 0x0F])
+}
+
+/// The number the chip gives the connection of a computer that connected.
+pub(crate) const fn connection(packet: &[u8]) -> Option<u16> {
+    match packet {
+        [EVENT, LOW_ENERGY, _, 0x01 | 0x0A, 0, low, high, ..] => Some(handle(*low, *high)),
+        _ => None,
+    }
+}
+
+/// The number of a connection that ended.
+pub(crate) const fn ended(packet: &[u8]) -> Option<u16> {
+    match packet {
+        [EVENT, DISCONNECTED, _, 0, low, high, ..] => Some(handle(*low, *high)),
+        _ => None,
+    }
+}
+
+/// How often the two sides of a connection meet from now on, in microseconds.
+pub(crate) fn interval_us(packet: &[u8]) -> Option<u32> {
+    let at = match packet {
+        [EVENT, LOW_ENERGY, _, 0x01, 0, ..] => 15,
+        [EVENT, LOW_ENERGY, _, 0x0A, 0, ..] => 27,
+        [EVENT, LOW_ENERGY, _, 0x03, 0, ..] => 7,
+        _ => return None,
+    };
+    Some(u32::from(u16::from_le_bytes([*packet.get(at)?, *packet.get(at + 1)?])) * 1250)
+}
+
+/// The connection a packet of data goes over, and whether it is a report of the keys.
+pub(crate) const fn data(packet: &[u8]) -> Option<(u16, bool)> {
+    match packet {
+        [DATA, low, high, _, _, rest @ ..] => {
+            Some((handle(*low, *high), matches!(rest, [_, _, ATTRIBUTES, 0, NOTIFICATION, ..])))
+        }
+        _ => None,
+    }
+}
+
+/// How many packets of data the chip says it is through with on that connection.
+pub(crate) fn sent(packet: &[u8], connection: u16) -> u32 {
+    let [EVENT, PACKETS_SENT, _, _, entries @ ..] = packet else { return 0 };
+    let its = entries.as_chunks::<4>().0.iter().filter(|[low, high, ..]| handle(*low, *high) == connection);
+    its.map(|[_, _, low, high]| u32::from(u16::from_le_bytes([*low, *high]))).sum()
 }
 
 /// A packet's kind for the log, without what it holds; none for the ones that only count or answer.
@@ -189,6 +234,17 @@ mod tests {
         assert_eq!(told(&[4, 0x08, 4, 6, 1, 0, 0]), "event 0x08, status 0x06");
         assert_eq!(told(&[1, 0x16, 0x20, 2, 1, 0]), "command 0x2016");
         assert_eq!(trace(&[4, 0x13, 5, 1, 1, 0, 1, 0]), None);
-        assert!(is_connection(&[4, 0x3E, 19, 1, 0, 1]) && !is_connection(&[4, 0x3E, 19, 1, 2, 1]));
+    }
+
+    #[test]
+    fn connections() {
+        assert_eq!(connection(&[4, 0x3E, 19, 1, 0, 0x01, 0x02, 1]), Some(0x201));
+        assert_eq!(connection(&[4, 0x3E, 19, 1, 2, 0x01, 0x02, 1]), None, "one that came to nothing");
+        assert_eq!(ended(&[4, 0x05, 4, 0, 0x01, 0x02, 0x13]), Some(0x201));
+        assert_eq!(interval_us(&[4, 0x3E, 10, 3, 0, 1, 2, 12, 0, 0, 0, 72, 0]), Some(15_000));
+        assert_eq!(data(&[2, 0x01, 0x02, 7, 0, 3, 0, 4, 0, 0x1B, 1, 0]), Some((0x201, true)));
+        assert_eq!(data(&[2, 0x01, 0x22, 7, 0, 3, 0, 4, 0, 0x03, 1, 0]), Some((0x201, false)));
+        let done = [4, 0x13, 9, 2, 0x01, 0x02, 3, 0, 0x02, 0x02, 1, 0];
+        assert_eq!([0x201, 0x202, 0x203].map(|connection| sent(&done, connection)), [3, 1, 0]);
     }
 }
