@@ -1,0 +1,43 @@
+From 2dc891680cb075e962047d1ec6af7b8f27d3a22e Mon Sep 17 00:00:00 2001
+From: r1metal <r1metal@localhost>
+Date: Mon, 28 Dec 2026 13:51:50 +0000
+Subject: [PATCH] bt: let the character device driver be built into the kernel
+
+- CONFIG_WLAN_DRV_BUILD_IN=y builds it in, as it does the other drivers.
+- The weak mtk_wcn_stpbt_drv_init takes no arguments, as the driver's
+  own does; clang refuses a definition without a prototype.
+---
+ connectivity/bt/mt66xx/wmt/Makefile                          | 5 +++++
+ .../common/common_detect/drv_init/bluetooth_drv_init.c       | 2 +-
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/connectivity/bt/mt66xx/wmt/Makefile b/connectivity/bt/mt66xx/wmt/Makefile
+index 6570b48..c34c1b5 100644
+--- a/connectivity/bt/mt66xx/wmt/Makefile
++++ b/connectivity/bt/mt66xx/wmt/Makefile
+@@ -69,7 +69,12 @@ ccflags-y += -I$(src)/../include/btif
+ ###############################################################################
+ 
+ MODULE_NAME := bt_drv_$(BT_PLATFORM)
++ifeq ($(CONFIG_WLAN_DRV_BUILD_IN),y)
++$(info $(MODULE_NAME) build-in boot.img)
++obj-y += $(MODULE_NAME).o
++else
+ obj-m += $(MODULE_NAME).o
++endif
+ 
+ ccflags-y += -D CREATE_NODE_DYNAMIC=1
+ 
+diff --git a/connectivity/common/common_detect/drv_init/bluetooth_drv_init.c b/connectivity/common/common_detect/drv_init/bluetooth_drv_init.c
+index 559d158..ef17b78 100644
+--- a/connectivity/common/common_detect/drv_init/bluetooth_drv_init.c
++++ b/connectivity/common/common_detect/drv_init/bluetooth_drv_init.c
+@@ -21,7 +21,7 @@
+ #include "bluetooth_drv_init.h"
+ 
+ #ifdef CONFIG_MTK_COMBO_BT
+-int __attribute__((weak)) mtk_wcn_stpbt_drv_init()
++int __attribute__((weak)) mtk_wcn_stpbt_drv_init(void)
+ {
+ 	WMT_DETECT_PR_INFO("Not implement mtk_wcn_stpbt_drv_init\n");
+ 	return 0;

@@ -1,0 +1,46 @@
+From 05d7697c9e3d8b9653413a7846f3ea0ad7211c97 Mon Sep 17 00:00:00 2001
+From: r1metal <r1metal@localhost>
+Date: Mon, 28 Dec 2026 13:51:50 +0000
+Subject: [PATCH] connectivity: build the Bluetooth driver into the kernel
+
+Where CONFIG_MTK_COMBO_BT is set, this Makefile builds the WMT Bluetooth
+character device driver of vendor/mediatek/kernel_modules into the
+kernel, as it does the WMT, WiFi adaptor and gen4m drivers. WMT starts it
+with the others and it registers /dev/stpbt.
+---
+ drivers/misc/mediatek/connectivity/Makefile | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/misc/mediatek/connectivity/Makefile b/drivers/misc/mediatek/connectivity/Makefile
+index c36edbc90..a3719cead 100644
+--- a/drivers/misc/mediatek/connectivity/Makefile
++++ b/drivers/misc/mediatek/connectivity/Makefile
+@@ -49,7 +49,7 @@ endif
+     ifeq ($(CONFIG_MTK_COMBO), y)
+         ccflags-y += -D CFG_CONNADP_BUILD_IN
+     endif
+-    # Build the WMT, WiFi adaptor and gen4m drivers into the kernel.
++    # Build the WMT, WiFi adaptor and gen4m drivers into the kernel, and Bluetooth's where CONFIG_MTK_COMBO_BT asks for it.
+     export CONFIG_WLAN_DRV_BUILD_IN=y
+ 
+     ifeq ($(CONFIG_WLAN_DRV_BUILD_IN),y)
+@@ -100,6 +100,19 @@ endif
+         obj-y += wmt_drv/
+         obj-y += wmt_chrdev_wifi/
+         obj-y += wlan_drv_gen4m/
++
++        ifeq ($(CONFIG_MTK_COMBO_BT),y)
++            PATH_TO_BT_DRV     = vendor/mediatek/kernel_modules/connectivity/bt/mt66xx/wmt
++            ABS_PATH_TO_BT_DRV = $(abspath $(srctree)/../$(PATH_TO_BT_DRV))
++            ifeq (,$(wildcard $(ABS_PATH_TO_BT_DRV)))
++                $(error $(ABS_PATH_TO_BT_DRV) is not existed)
++            endif
++            $(info symbolic link to $(PATH_TO_BT_DRV))
++            $(shell unlink $(srctree)/$(src)/bt_drv)
++            $(shell ln -s $(ABS_PATH_TO_BT_DRV) $(srctree)/$(src)/bt_drv)
++            export BT_PLATFORM=6765
++            obj-y += bt_drv/
++        endif
+     endif
+ 
+ # Otherwise we were called directly from the command line;

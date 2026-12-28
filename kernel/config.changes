@@ -287,3 +287,7 @@ CONFIG_USB_CONFIGFS_NCM=y
 # CONFIG_DEBUG_KINFO is not set
 # CONFIG_MTK_MM_DEBUG is not set
 # CONFIG_PD_DBG_INFO is not set
+
+# Bluetooth, for the keyboard the R1 is to a computer: MediaTek's driver hands the chip's packets to userspace (/dev/stpbt), which passes them to the kernel's own Bluetooth through a virtual controller (/dev/vhci).
+CONFIG_MTK_COMBO_BT=y
+CONFIG_BT_HCIVHCI=y

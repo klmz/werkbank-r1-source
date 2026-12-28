@@ -1,6 +1,7 @@
 //! The device's hardware as data: register blocks and what is decided about each part.
 
 pub mod backlight;
+pub mod bluetooth;
 pub mod camera;
 pub mod jpeg;
 pub mod power;
