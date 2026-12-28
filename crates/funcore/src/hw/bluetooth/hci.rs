@@ -1,5 +1,7 @@
 //! The packets between the chip and its host, each behind the byte that tells its kind (Bluetooth Core, volume 4, part A), and the ones asked of the chip before the kernel has it.
 
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 const COMMAND: u8 = 1;
@@ -8,8 +10,15 @@ const VOICE: u8 = 3;
 const EVENT: u8 = 4;
 const COMMAND_COMPLETE: u8 = 0x0E;
 const COMMAND_STATUS: u8 = 0x0F;
+const DISCONNECTED: u8 = 0x05;
+const PACKETS_SENT: u8 = 0x13;
+const LOW_ENERGY: u8 = 0x3E;
 // MediaTek's command that gives the chip its address.
 const SET_ADDRESS: u16 = 0xFC1A;
+// The command that asks the chip what it can do over Low Energy, where its answer holds the first byte of that, and the bit there for asking a computer the same.
+const READ_FEATURES: u16 = 0x2003;
+const FEATURES_AT: usize = 7;
+const ASKS_COMPUTER: u8 = 1 << 3;
 /// The bytes of a device's address.
 pub const ADDRESS_BYTES: usize = 6;
 // The longest event there is, with room for whatever the host reads out of an answer.
@@ -90,6 +99,35 @@ pub(crate) fn answer(packet: &[u8]) -> Option<(u16, u8)> {
     }
 }
 
+/// Has the kernel ask no computer what it can do: it holds back all that the computer sends until the chip tells the answer, which the R1's never does.
+pub(crate) fn keep_from_asking(packet: &mut [u8]) {
+    if answer(packet) == Some((READ_FEATURES, 0))
+        && let Some(features) = packet.get_mut(FEATURES_AT)
+    {
+        *features &= !ASKS_COMPUTER;
+    }
+}
+
+/// True for the chip's word that a computer connected.
+pub(crate) const fn is_connection(packet: &[u8]) -> bool {
+    matches!(packet, [EVENT, LOW_ENERGY, _, 0x01 | 0x0A, 0, ..])
+}
+
+/// A packet's kind for the log, without what it holds; none for the ones that only count or answer.
+pub(crate) fn trace(packet: &[u8]) -> Option<String> {
+    Some(match packet {
+        [DATA, _, flags, _, _, ..] if flags >> 4 & 3 == 1 => format!("{} bytes more", packet.len() - 5),
+        [DATA, _, _, _, _, _, _, channel, _, kind, ..] => {
+            format!("{} bytes, channel {channel}, message {kind:#04x}", packet.len() - 5)
+        }
+        [EVENT, COMMAND_COMPLETE | COMMAND_STATUS | PACKETS_SENT, ..] => return None,
+        [EVENT, DISCONNECTED, _, _, _, _, reason, ..] => format!("disconnected, reason {reason:#04x}"),
+        [EVENT, LOW_ENERGY, _, kind, status, ..] => format!("event 0x3e, {kind:#04x}, status {status:#04x}"),
+        [EVENT, kind, _, status, ..] => format!("event {kind:#04x}, status {status:#04x}"),
+        _ => format!("command {:#06x}", command(packet)?),
+    })
+}
+
 /// The answer that a command is done, which tells nothing but zeros.
 pub(crate) fn empty_answer(command: u16) -> Vec<u8> {
     let [low, high] = command.to_le_bytes();
@@ -133,5 +171,24 @@ mod tests {
         let mut packets = Packets::default();
         packets.push(&empty_answer(0x0C45));
         assert_eq!(answer(&packets.next_packet().unwrap()), Some((0x0C45, 0)), "a whole packet");
+        let mut features = [4, 0x0E, 12, 1, 0x03, 0x20, 0, 0x2F, 8, 0, 0, 0, 0, 0, 0];
+        keep_from_asking(&mut features);
+        assert_eq!(features[6..9], [0, 0x27, 8]);
+        let mut other = [4, 0x0E, 12, 1, 0x02, 0x20, 0, 0x2F];
+        keep_from_asking(&mut other);
+        assert_eq!(other[7], 0x2F, "another command's");
+    }
+
+    #[test]
+    fn packets_traced() {
+        let told = |packet: &[u8]| trace(packet).unwrap();
+        assert_eq!(told(&[2, 1, 0x20, 7, 0, 3, 0, 4, 0, 0x02, 0xF7, 0]), "7 bytes, channel 4, message 0x02");
+        assert_eq!(told(&[2, 1, 0x10, 5, 0, 1, 2, 3, 4, 5]), "5 bytes more");
+        assert_eq!(told(&[4, 0x05, 4, 0, 1, 0, 0x13]), "disconnected, reason 0x13");
+        assert_eq!(told(&[4, 0x3E, 19, 1, 0, 1]), "event 0x3e, 0x01, status 0x00");
+        assert_eq!(told(&[4, 0x08, 4, 6, 1, 0, 0]), "event 0x08, status 0x06");
+        assert_eq!(told(&[1, 0x16, 0x20, 2, 1, 0]), "command 0x2016");
+        assert_eq!(trace(&[4, 0x13, 5, 1, 1, 0, 1, 0]), None);
+        assert!(is_connection(&[4, 0x3E, 19, 1, 0, 1]) && !is_connection(&[4, 0x3E, 19, 1, 2, 1]));
     }
 }

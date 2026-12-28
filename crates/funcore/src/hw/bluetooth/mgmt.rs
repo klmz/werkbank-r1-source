@@ -219,9 +219,10 @@ pub(crate) fn read(message: &[u8], bond: &mut Bond) -> Option<Event> {
             Event::Kept
         }
         NEW_KEY => Event::Unbonded,
+        // It comes before the key it belongs to, which alone ends a pairing.
         NEW_IDENTITY if *content.first()? != 0 => {
             bond.identity = Some(content.get(ADDRESS_BYTES..ADDRESS_BYTES + IDENTITY_BYTES)?.to_vec());
-            Event::Kept
+            Event::Other
         }
         _ => Event::Other,
     })
@@ -286,7 +287,7 @@ mod tests {
         assert!(bond.is_with(&[1; ADDRESS_BYTES]) && !bond.is_with(&[2; ADDRESS_BYTES]));
         let identity = [7; IDENTITY_BYTES];
         let told = [&[1][..], &[9; 6], &identity].concat();
-        assert_eq!(read(&message(NEW_IDENTITY, &told), &mut bond), Some(Event::Kept));
+        assert_eq!(read(&message(NEW_IDENTITY, &told), &mut bond), Some(Event::Other));
         assert_eq!(bond.identity.as_deref(), Some(&identity[..]));
         assert!(Bond::parse(&bond.to_text()) == bond && Bond::parse("key 12\nfoo").is_none());
         let load = set_up("R1", &bond).into_iter().find(|command| command.number == LOAD_KEYS).unwrap();

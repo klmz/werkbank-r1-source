@@ -36,11 +36,17 @@ The pairing's keys lie in `.r1metal/keyboard/bond`, the layout in `.r1metal/keyb
 1. `open_bluetooth` opens `/dev/stpbt`, which powers the chip's Bluetooth; the radio's setup is shared, as WiFi and Bluetooth are one chip ([WiFi](../hardware/wifi.md)).
 2. The thread hands every packet between that node and `/dev/vhci`, by which the kernel's own Bluetooth takes the chip for a controller.
    Linux 4.19 gives a chip up, and tells nobody, where it refuses one of the some forty commands of its start. So until the keyboard shows, a refusal is logged (`the chip answers command 0x0c45 with status 0x01`) and told to the kernel as done (`hci::empty_answer`). Where the kernel does not get to know the chip within 15 s, the log names the last command it was given and the last one it answered.
+   Linux 4.19 also asks a computer that connects what it can do, where the chip claims to know how, and holds back all the computer says until the chip brings the answer. The R1's chip seems never to bring it, so the claim is taken out of what the chip tells of itself (`hci::keep_from_asking`).
 3. Over the kernel's management socket it sets the name, the kept keys and what computers see (`hw::bluetooth::mgmt`).
 4. The computer connects over Bluetooth Low Energy and reads the services: a keyboard, its battery and its name (`hw::bluetooth::att`). Each stroke is a report of the keys that are down (`hw::bluetooth::keys`).
+   A computer with a changing address, as a Mac has, tells its identity first and its key after that; only the key ends the pairing.
 
 `Session` decides all of it without a clock or a file of its own: the thread tells it what came in and does the `Step` it answers. On the way off it stops showing itself first, so that the computer does not come back in the meantime.
 
 ## Proof
 
-A simulation ran the real thread against BlueZ's emulated controllers: a second Linux with BlueZ found the device, paired, received the typed text with every character right, came back by itself after the keyboard was off and on, and was forgotten. It ran on the R1's kernel version too, with a chip that refuses commands of its start. On the R1 (28 December 2026) the chip comes on beside WiFi and takes its address, and the kernel did not get to know it in build 34; whether it does since refusals are passed over, and whether macOS pairs, is not proven yet.
+A simulation ran the real thread against BlueZ's emulated controllers: a second Linux with BlueZ found the device, paired, received the typed text with every character right, came back by itself after the keyboard was off and on, and was forgotten. It ran on the R1's kernel version too, with a chip that refuses commands of its start. The second Linux hid its address as a Mac does, and the chip never brought what a computer can do.
+
+On the R1 (28 December 2026, build 36) the chip refuses command 0x0c77, the kernel gets to know it all the same, and a Mac finds the R1 and connects. Its first message then got no answer, and it left after 30 s. The simulation does the same where the chip stays silent about what the computer can do. Whether macOS pairs since that is not asked is not proven yet.
+
+From a connection until the computer takes keys, the log tells of up to 200 packets (`from the chip: 7 bytes, channel 4, message 0x02`): their kind and length, never what is in them. Channel 4 is the keyboard's, channel 6 the pairing's.

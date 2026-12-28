@@ -23,6 +23,8 @@ const FULL_NS: u64 = 10 * MS;
 const LOOK_NS: u64 = 250 * MS;
 // The kernel's own packets on the virtual controller's node.
 const VENDOR: u8 = 0xFF;
+// A pairing with all that the computer reads first takes some hundred packets.
+const TRACES: u32 = 200;
 
 /// What the thread reads from and writes to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,6 +104,8 @@ pub struct Session {
     // The last command the kernel gave the chip, and the last one the chip answered.
     told: Option<u16>,
     answered: Option<u16>,
+    // How many more packets of a connection the log tells of.
+    traces: u32,
     commands: VecDeque<Command>,
     // The command under way, until when it is waited for.
     asked: Option<(Command, u64)>,
@@ -142,6 +146,7 @@ impl Session {
             packets: Packets::default(),
             told: None,
             answered: None,
+            traces: 0,
             commands: VecDeque::new(),
             asked: None,
             shown: None,
@@ -156,6 +161,17 @@ impl Session {
 
     fn log(&mut self, text: String) {
         self.steps.push_back(Step::Log(format!("keyboard: {text}")));
+    }
+
+    // Tells the log of a connection's packets until the computer takes keys, so that it shows how far a pairing came and nothing of what is typed.
+    fn trace(&mut self, way: &str, packet: &[u8]) {
+        if self.traces > 0
+            && !self.is_ready()
+            && let Some(text) = hci::trace(packet)
+        {
+            self.traces -= 1;
+            self.log(format!("{way} the chip: {text}"));
+        }
     }
 
     /// Takes what the main loop wishes.
@@ -262,7 +278,7 @@ impl Session {
         self.lose_computer();
         self.steps.push_back(Step::Close);
         (self.packets, self.shown, self.asked) = (Packets::default(), None, None);
-        (self.told, self.answered) = (None, None);
+        (self.told, self.answered, self.traces) = (None, None, 0);
         self.commands.clear();
         self.phase = phase;
     }
@@ -285,6 +301,7 @@ impl Session {
             }
             Port::Host if bytes.first() != Some(&VENDOR) => {
                 self.told = hci::command(bytes).or(self.told);
+                self.trace("to", bytes);
                 self.steps.push_back(Step::Write(Port::Chip, bytes.into()));
             }
             Port::Host => {}
@@ -296,7 +313,7 @@ impl Session {
         }
     }
 
-    fn hear_chip(&mut self, packet: Vec<u8>, now_ns: u64) {
+    fn hear_chip(&mut self, mut packet: Vec<u8>, now_ns: u64) {
         if let Phase::Naming(_) = self.phase {
             if let Some(status) = hci::address_status(&packet) {
                 self.log(format!("the chip took its address with status {status}"));
@@ -304,6 +321,10 @@ impl Session {
             }
             return;
         }
+        if hci::is_connection(&packet) {
+            self.traces = TRACES;
+        }
+        self.trace("from", &packet);
         let answer = hci::answer(&packet);
         self.answered = answer.map(|(command, _)| command).or(self.answered);
         let refused = answer.filter(|(command, status)| *command != 0 && *status != 0);
@@ -313,7 +334,10 @@ impl Session {
         // The kernel gives a chip up, and tells nobody, where it refuses one command of its start, be it for something the keyboard has no use for.
         let packet = match refused {
             Some((command, _)) if self.shown.is_none() => hci::empty_answer(command),
-            _ => packet,
+            _ => {
+                hci::keep_from_asking(&mut packet);
+                packet
+            }
         };
         self.steps.push_back(Step::Write(Port::Host, packet));
     }
@@ -594,12 +618,15 @@ mod tests {
         assert_eq!((bench.stage(), bench.session.is_on()), (Stage::Starting, true));
         assert_eq!((bench.run(), bench.stage()), (Some(Duration::from_secs(120)), Stage::Pairing));
         bench.connect();
+        bench.manage(0x0018, &[1; 30]);
+        bench.run();
+        assert_eq!(bench.stage(), Stage::Pairing, "an identity is no key yet");
         bench.session.hear(Port::Manager, &key_told(true), bench.now);
         bench.run();
         assert_eq!(bench.stage(), Stage::Greeting, "not encrypted yet");
-        assert!(
-            bench.done.iter().any(|step| matches!(step, Step::Keep(BOND_FILE, Some(text)) if *text == paired_text()))
-        );
+        let is_whole = |text: &String| text.starts_with(&paired_text()) && text.contains("\nidentity ");
+        let is_kept = |step: &Step| matches!(step, Step::Keep(BOND_FILE, Some(text)) if is_whole(text));
+        assert!(bench.done.iter().any(is_kept));
         bench.session.set_level(2);
         assert_eq!((bench.stage(), bench.session.standing().is_paired), (Stage::Ready, true));
         bench.done.clear();
@@ -695,6 +722,19 @@ mod tests {
         assert_eq!(bench.stage(), Stage::Pairing);
         bench.session.hear(Port::Chip, &refusal, bench.now);
         assert_eq!(told(&mut bench), [refusal], "once it runs the kernel hears it as it is");
+        let logs = |bench: &mut Bench| {
+            bench.session.hear(Port::Host, &[2, 1, 0, 7, 0, 3, 0, 4, 0, 0x1B, 0, 0], bench.now);
+            bench.run();
+            let done = core::mem::take(&mut bench.done);
+            done.iter().filter(|step| matches!(step, Step::Log(line) if line.contains("channel 4"))).count()
+        };
+        assert_eq!(logs(&mut bench), 0, "no computer yet");
+        bench.session.hear(Port::Chip, &[4, 0x3E, 2, 1, 0], bench.now);
+        bench.connect();
+        assert_eq!(logs(&mut bench), 1);
+        bench.session.hear(Port::Manager, &key_told(true), bench.now);
+        bench.session.set_level(2);
+        assert_eq!(logs(&mut bench), 0, "no keys");
     }
 
     #[test]
