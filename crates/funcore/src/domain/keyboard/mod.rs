@@ -4,8 +4,7 @@ mod programs;
 mod session;
 mod state;
 
-pub use programs::Programs;
-pub(crate) use programs::{MOST_NAME, Program, Sequence};
+pub(crate) use programs::{MOST_NAME, Program, Programs, Sequence};
 pub use session::{Port, Session, Step, Wish};
 pub use state::{Order, Report, Stage, Standing, State};
 
