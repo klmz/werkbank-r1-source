@@ -1940,7 +1940,14 @@ fn touch(folder: &str) {
     hand.shoot("device");
     hand.drag((240, 560), (240, 60));
     hand.shoot("device_foot");
+    hand.tap(200, 98);
+    hand.shoot("device_without_werkbank");
     hand.drag(RIGHT.0, RIGHT.1);
+    hand.drag((240, 635), (240, 200));
+    hand.pull((400, 300), (200, 300));
+    hand.shoot("between_without_werkbank");
+    hand.lift();
+    hand.drag(DOWN.0, DOWN.1);
     hand.drag((240, 200), (240, 600));
     hand.tap(200, 300);
     hand.shoot("networks");

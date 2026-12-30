@@ -49,6 +49,7 @@ const KEY_VPN: &str = "vpn";
 const KEY_AUTO_UPDATE: &str = "auto_update";
 const KEY_START_SCREEN: &str = "start_screen";
 const KEY_OLD_INTERFACE: &str = "old_interface";
+const KEY_DESK_PAGES: &str = "werkbank_pages";
 const NO_LIMIT: &str = "none";
 const SAID_AS_TEXT: &str = "text";
 const SAID_AS_VOICE: &str = "voice";
@@ -201,6 +202,8 @@ pub struct Settings {
     pub start: Start,
     /// True where the interface the wheel leads shows, not the one for the finger.
     pub is_old_interface: bool,
+    /// True where the interface for the finger shows werkbank's proposals and chats.
+    pub has_desk_pages: bool,
 }
 
 impl Default for Settings {
@@ -236,6 +239,7 @@ impl Default for Settings {
             is_auto_update: true,
             start: Start::Home,
             is_old_interface: false,
+            has_desk_pages: true,
         }
     }
 }
@@ -768,6 +772,7 @@ impl Settings {
             is_auto_update: merge_field(self.is_auto_update, default.is_auto_update, stored.is_auto_update),
             start: merge_field(self.start, default.start, stored.start),
             is_old_interface: merge_field(self.is_old_interface, default.is_old_interface, stored.is_old_interface),
+            has_desk_pages: merge_field(self.has_desk_pages, default.has_desk_pages, stored.has_desk_pages),
         }
     }
 
@@ -823,6 +828,7 @@ impl Settings {
             is_auto_update: last_value(text, KEY_AUTO_UPDATE, switch).unwrap_or(default.is_auto_update),
             start: last_value(text, KEY_START_SCREEN, Start::parse).unwrap_or(default.start),
             is_old_interface: last_value(text, KEY_OLD_INTERFACE, switch).unwrap_or(default.is_old_interface),
+            has_desk_pages: last_value(text, KEY_DESK_PAGES, switch).unwrap_or(default.has_desk_pages),
         }
     }
 
@@ -869,6 +875,7 @@ impl Settings {
         line(KEY_AUTO_UPDATE, &switch_word(self.is_auto_update));
         line(KEY_START_SCREEN, &self.start.to_word());
         line(KEY_OLD_INTERFACE, &switch_word(self.is_old_interface));
+        line(KEY_DESK_PAGES, &switch_word(self.has_desk_pages));
         text
     }
 
@@ -885,7 +892,7 @@ pub(crate) mod tests {
     use alloc::vec::Vec;
 
     // The lines of the settings the file of an earlier firmware lacks, as a new device has them.
-    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\ncolours werkbank U\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\nstart_screen home\nold_interface off\n";
+    pub(crate) const DEFAULT_TAIL: &str = "colours rail C\ncolours pads C\ncolours werkbank U\nlimit 25\nmodel robot claude-sonnet-5-6 medium\nmodel recollection claude-sonnet-5-6 medium\nmodel notes claude-sonnet-5-6 medium\nmodel news claude-sonnet-5-6 medium\nmodel auto claude-sonnet-5-6 medium\nmodel web claude-sonnet-5-6 medium\nmodel bell claude-sonnet-5-6 medium\nmodel rundowns claude-sonnet-5-6 medium\ntool web on\ntool device on\ntool notes on\ntool news on\ntool camera on\ntool signal off\ntool hue on\ntool pictures on\nnews 8\nsignal_said text\nsignal_text off\npokedex en\ncellular off\nkeep_pin on\nusb_drive off\nusb_modem off\nvpn off\nauto_update on\nstart_screen home\nold_interface off\nwerkbank_pages on\n";
 
     fn nearest_brightness(percent: u32) -> u8 {
         backlight::SCALE.nearest(percent)
@@ -926,6 +933,7 @@ pub(crate) mod tests {
                 is_auto_update: false,
                 start: Start::Remote,
                 is_old_interface: true,
+                has_desk_pages: false,
             },
             Settings {
                 brightness: 100,
@@ -1107,6 +1115,7 @@ pub(crate) mod tests {
                 is_auto_update: false,
                 start: Start::Remote,
                 is_old_interface: true,
+                has_desk_pages: false,
             },
         );
         assert_eq!(default.merge_stored(stored), stored);

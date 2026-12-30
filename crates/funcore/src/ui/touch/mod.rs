@@ -1,4 +1,4 @@
-//! The interface for the finger: three pages side by side, a swipe apart, what is pulled down from the top, and Home Assistant's cards over whatever shows.
+//! The interface for the finger: pages side by side, a swipe apart, what is pulled down from the top, and Home Assistant's cards over whatever shows.
 
 mod act;
 mod card;
@@ -315,7 +315,8 @@ impl Ui {
     pub(in crate::ui) const fn start_column(&self) -> Column {
         match self.settings.start {
             Start::Home | Start::Remote => Column::Home,
-            Start::Desk => Column::Proposals,
+            Start::Desk if self.settings.has_desk_pages => Column::Proposals,
+            Start::Desk => Column::Home,
         }
     }
 
@@ -512,8 +513,8 @@ impl Ui {
             Way::Beside => {
                 self.draw_ground(pen, painter, page, (at, 0));
                 self.draw_ground(pen, painter, other, (if at < 0 { at + width } else { at - width }, 0));
-                let share = width / Column::COUNT;
-                let mark = self.front.column.place() * share - at * share / width;
+                let share = width / self.columns().len() as i32;
+                let mark = self.column_place() * share - at * share / width;
                 pen.fill(Rect::new(mark, 0, share, MARK), painter.colour(self.roles.glow));
             }
             Way::Own | Way::Other => {

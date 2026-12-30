@@ -58,6 +58,32 @@ impl Ui {
         Spot { rank, column: self.front.column }
     }
 
+    pub(super) const fn columns(&self) -> &'static [Column] {
+        Column::all(self.settings.has_desk_pages)
+    }
+
+    /// Where the column that shows stands among the others, from the left.
+    pub(super) fn column_place(&self) -> i32 {
+        self.columns().iter().position(|column| *column == self.front.column).unwrap_or(0) as i32
+    }
+
+    /// The column so many swipes to the right.
+    pub(super) fn column_beside(&self, by: i32) -> Option<Column> {
+        self.columns().get(usize::try_from(self.column_place() + by).ok()?).copied()
+    }
+
+    /// Has the settings lie over Home where they were pulled down over a page of werkbank's.
+    pub(super) fn leave_desk(&mut self) {
+        if self.front.column.is_desk() {
+            if self.remote.panel.sub_title().is_some() {
+                self.remote.panel.back();
+            }
+            // The page of the settings stays where it is.
+            (self.front.column, self.front.spot.column) = (Column::Home, Column::Home);
+            self.front.below = Some(Screen::Remote);
+        }
+    }
+
     const fn away(&self, way: Way) -> f32 {
         match way {
             Way::Beside | Way::Own | Way::OwnDown => 0.0,
@@ -82,7 +108,7 @@ impl Ui {
         let (width, height) = (self.ruler.width as f32, self.ruler.height as f32);
         let (way, at) = match (from.rank, to.rank) {
             (COLUMNS, COLUMNS) => {
-                let by = (to.column.place() - from.column.place()).signum() as f32;
+                let by = (to.column as i32 - from.column as i32).signum() as f32;
                 (Way::Beside, stood(Way::Beside, 0.0) + by * width)
             }
             (from, SHADE) if from < SHADE => (Way::OwnDown, stood(Way::OtherDown, -height)),
@@ -127,7 +153,7 @@ impl Ui {
     pub(super) fn ready_beside(&mut self) {
         if let Some(Shift { way: Way::Beside, at, .. }) = self.front.shift {
             let by = if at.at < 0.0 { 1 } else { -1 };
-            let column = self.front.column.beside(by).filter(|_| at.at != 0.0);
+            let column = self.column_beside(by).filter(|_| at.at != 0.0);
             self.front.other = column.map(|column| self.column_page(column));
         }
     }

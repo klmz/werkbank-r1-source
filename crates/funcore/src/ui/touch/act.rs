@@ -18,16 +18,17 @@ pub(in crate::ui) enum Column {
 }
 
 impl Column {
-    const ALL: [Column; 4] = [Column::Home, Column::Proposals, Column::Chats, Column::Computer];
-    pub(super) const COUNT: i32 = Column::ALL.len() as i32;
-
-    pub(super) const fn place(self) -> i32 {
-        self as i32
+    /// The columns there are, from the left, with werkbank's or without.
+    pub(super) const fn all(has_desk: bool) -> &'static [Column] {
+        if has_desk {
+            &[Column::Home, Column::Proposals, Column::Chats, Column::Computer]
+        } else {
+            &[Column::Home, Column::Computer]
+        }
     }
 
-    /// The column so many swipes to the right.
-    pub(super) fn beside(self, by: i32) -> Option<Column> {
-        Column::ALL.get(usize::try_from(self.place() + by).ok()?).copied()
+    pub(super) const fn is_desk(self) -> bool {
+        matches!(self, Column::Proposals | Column::Chats)
     }
 }
 
@@ -115,6 +116,8 @@ pub(super) enum Act {
     ForgetNetwork,
     Setting(Setting),
     Start(Start),
+    // Shows werkbank's columns, or hides them.
+    DeskPages,
     Zone(i32),
     SimPin,
     Passphrase,

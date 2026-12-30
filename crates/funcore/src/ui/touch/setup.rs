@@ -122,7 +122,7 @@ impl Ui {
             () if self.is_key_refused(Service::Gemini) => "Gemini key refused",
             () if self.is_speech_keyless() => "Gemini key missing",
             () if !self.is_house_ready() => "Home Assistant missing",
-            () if !self.is_desk_paired() => "Werkbank missing",
+            () if settings.has_desk_pages && !self.is_desk_paired() => "Werkbank missing",
             () => "",
         };
         let row = Row::of(&roles, "Pairing and keys", need, Some(Act::Leaf(Leaf::Pairing)));
@@ -187,12 +187,19 @@ impl Ui {
             self.add_slide(&mut stack, (name, &format!("{level}%")), level_of(&slider, &settings), slider);
         }
         stack.rule(stack.y);
-        stack.heading("Clock and start");
+        stack.heading("Pages and clock");
+        let has_desk = settings.has_desk_pages;
+        let word = if has_desk { "Shown" } else { "Hidden" };
+        let row = Row::of(&self.roles, "Werkbank pages", word, Some(Act::DeskPages));
+        stack.row(Row { star: Some(has_desk), ..row });
         let (start, next) = match settings.start {
             Start::Desk => ("Proposals", Start::Remote),
             Start::Home | Start::Remote => ("Home", Start::Desk),
         };
-        self.add_row(&mut stack, ("Starts on", start), Act::Start(next));
+        // Without werkbank's pages it can only start on Home.
+        if has_desk {
+            self.add_row(&mut stack, ("Starts on", start), Act::Start(next));
+        }
         let zone = Rect::new(0, stack.y, stack.ruler.width, BUTTON);
         stack.rule(zone.y);
         stack.line((MARGIN, zone.y + 22), 200, Size::Strong, "Time zone", self.roles.text);

@@ -267,6 +267,41 @@ fn starts_on_the_chosen_column() {
 }
 
 #[test]
+fn werkbank_can_be_hidden() {
+    let mut hand = Hand::new();
+    hand.open_thread();
+    assert!(hand.ui.desk_place().is_some());
+    hand.pull_down();
+    hand.tap(&Act::Leaf(Leaf::Device));
+    hand.wait(SECOND);
+    let start = Act::Start(Start::Desk);
+    assert!(hand.page().area_of(&start, 0).is_some());
+    hand.tap(&Act::DeskPages);
+    assert!(hand.ui.front.shift.is_none(), "the page of the settings stays where it is");
+    assert_eq!((hand.ui.front.leaf, hand.ui.desk_place()), (Some(Leaf::Device), None), "nothing is asked of werkbank");
+    assert!(hand.page().area_of(&start, 0).is_none(), "there is one page to start on");
+    hand.swipe_right();
+    hand.swipe((240, 635), (240, 200), 500);
+    let column = |hand: &Hand| (hand.ui.front.column, hand.ui.screen);
+    assert_eq!(column(&hand), (Column::Home, Some(Screen::Remote)), "the chat under the settings is gone");
+    hand.swipe_left();
+    assert_eq!(column(&hand), (Column::Computer, Some(Screen::Computer)), "the computer stands next to Home");
+    hand.swipe_left();
+    assert_eq!(hand.ui.front.column, Column::Computer);
+    hand.swipe_right();
+    assert_eq!(hand.ui.front.column, Column::Home);
+    hand.press(SECOND);
+    assert_eq!(hand.ui.front.column, Column::Home, "the button held leads to no chats");
+    let _ = hand.ui.set_settings(Settings { start: Start::Desk, ..hand.ui.settings });
+    assert_eq!(hand.ui.start_column(), Column::Home);
+    let _ = hand.ui.set_settings(Settings { has_desk_pages: true, ..hand.ui.settings });
+    assert_eq!(hand.ui.start_column(), Column::Proposals, "what was chosen before counts again");
+    assert!(hand.ui.is_desk_paired() && hand.ui.desk_place().is_some());
+    hand.swipe_left();
+    assert_eq!(hand.ui.front.column, Column::Proposals);
+}
+
+#[test]
 fn settings_are_pulled_down_over_a_page() {
     let mut hand = Hand::new();
     hand.open_thread();

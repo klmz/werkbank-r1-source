@@ -126,6 +126,9 @@ fn to_item(entry: &Entry<'_>) -> Item {
 impl Ui {
     /// What of werkbank shows while the device is awake and paired with it; none else, so that nothing is asked unseen.
     pub fn desk_place(&self) -> Option<Place> {
+        if self.is_touch() && !self.settings.has_desk_pages {
+            return None;
+        }
         let is_page = match self.screen {
             Some(Screen::DeskPage | Screen::DeskPin) => true,
             Some(Screen::Desk) => false,

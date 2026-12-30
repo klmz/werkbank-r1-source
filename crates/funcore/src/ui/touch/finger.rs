@@ -185,7 +185,7 @@ impl Ui {
             if self.does_front_hear() {
                 self.scan_from_here(Scan::Key);
             } else if !matches!(self.screen, Some(Screen::DeskPage | Screen::Computer)) {
-                self.show_column(Column::Chats);
+                self.show_column(if self.settings.has_desk_pages { Column::Chats } else { Column::Home });
             }
         }
         None
@@ -417,12 +417,12 @@ impl Ui {
     }
 
     fn drag_shift(&mut self, way: Way, from: i32, (across, down): (i32, i32)) {
-        let (width, height, column) = (self.ruler.width, self.ruler.height, self.front.column);
+        let (width, height) = (self.ruler.width, self.ruler.height);
         let at = match way {
             Way::Beside => {
                 let at = (from + across).clamp(-width, width);
                 // Past the last column a page gives way a little and no more.
-                if column.beside(-at.signum()).is_none() { at / 5 } else { at }
+                if self.column_beside(-at.signum()).is_none() { at / 5 } else { at }
             }
             Way::Own => across.clamp(0, width),
             Way::Other => (from + across).clamp(0, width),
@@ -443,7 +443,7 @@ impl Ui {
             Way::Beside => {
                 let by = if from + across < 0 { 1 } else { -1 };
                 let is_far = (from + across).abs() > TURN_TRAVEL || finger.is_flick(-across * by, now_ns);
-                if let Some(column) = self.front.column.beside(by).filter(|_| is_far) {
+                if let Some(column) = self.column_beside(by).filter(|_| is_far) {
                     self.show_column(column);
                 }
             }
@@ -678,6 +678,12 @@ impl Ui {
                 }
             }
             Act::Start(start) => self.set_front(Settings { start, ..self.settings }),
+            Act::DeskPages => {
+                self.set_front(Settings { has_desk_pages: !self.settings.has_desk_pages, ..self.settings });
+                if !self.settings.has_desk_pages {
+                    self.leave_desk();
+                }
+            }
             Act::Zone(steps) => self.set_front(self.settings.step_offset(steps)),
             Act::SimPin => self.open_pin(),
             Act::Passphrase => self.change_passphrase(),

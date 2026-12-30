@@ -10,7 +10,7 @@ There are no tabs, titles or back buttons: all of the screen is content, and a f
 
 | Finger | Does |
 |---|---|
-| sideways | the next of the four columns, Home, Proposals, Chats and Computer |
+| sideways | the next of the four columns, Home, Proposals, Chats and Computer; of two, Home and Computer, where werkbank's are hidden |
 | to the right on an opened page | back; the page under it shows as it goes |
 | to the left on a proposal | the PIN's keys |
 | up and down | scrolls |
@@ -20,6 +20,10 @@ There are no tabs, titles or back buttons: all of the screen is content, and a f
 A page follows the finger and goes on where it was moved 150 px or flicked, else back (`TURN_TRAVEL`, `FLICK_TRAVEL`). The way is chosen after 12 px (`SLOP`) and kept until the finger lifts. What cannot be undone takes a second tap within five seconds and says so on its line (`ARMED_NS`).
 
 The wheel scrolls. A press of the button turns the screen off, which leaves a computer connected for a while ([Keyboard](keyboard.md#with-the-screen-off)); held, it talks on Home, where a chat is open or a computer is paired on its page, and leads to Chats from anywhere else.
+
+## Without werkbank
+
+`Werkbank pages`, under `Sound, clock and power`, hides Proposals and Chats (`Settings::has_desk_pages`): Computer then stands next to Home, werkbank is asked nothing (`Ui::desk_place`), the device starts on Home, and the button held where nobody listens leads there. The pairing and the chosen start page are kept for when they show again.
 
 ## Home
 
